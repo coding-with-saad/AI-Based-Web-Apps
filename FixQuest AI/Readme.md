@@ -1,0 +1,297 @@
+# FixQuest AI
+
+**An AI-Powered Home Appliance Troubleshooting and Maintenance Management Platform**
+
+FixQuest AI is a full-stack web application designed to help users manage household appliances, understand common appliance problems, receive AI-assisted troubleshooting suggestions, and organize repair and maintenance records.
+
+> **Important:** FixQuest AI provides informational guidance only. It does not replace a qualified technician, a manufacturer's service manual, or professional inspection. Users should not attempt electrical, gas, refrigerant, or other hazardous repairs based solely on AI-generated suggestions.
+
+## 1. Project Goals
+
+- Help users record and manage household appliances.
+- Let users describe appliance symptoms in everyday language.
+- Use an external AI API to generate structured troubleshooting suggestions.
+- Display possible causes, safe preliminary checks, urgency, and recommended next steps.
+- Save diagnosis and repair history.
+- Schedule and track routine maintenance.
+- Keep warranty details and service information organized.
+- Provide administrative tools for managing platform data.
+
+## 2. Initial Appliance Categories
+
+The initial version will focus on:
+
+- Air conditioners
+- Refrigerators
+- Washing machines
+- Common household electronics
+
+The application will be designed so additional categories can be introduced later.
+
+## 3. Planned Features
+
+### User Features
+
+- User registration and login
+- User profile management
+- Appliance inventory (Create, Read, Update, Delete)
+- AI-assisted symptom diagnosis
+- Diagnosis history
+- Repair records and notes
+- Maintenance planner and due dates
+- Warranty information
+- Technician directory / service information
+
+### Admin Features
+
+- Admin authentication and protected dashboard
+- User and appliance-category management
+- Management of curated troubleshooting content
+- Basic usage and diagnosis statistics
+
+## 4. Technology Stack
+
+| Layer            | Technology                                |
+| ---------------- | ----------------------------------------- |
+| Frontend         | React.js + Vite                           |
+| Styling          | Tailwind CSS                              |
+| Language         | JavaScript                                |
+| Routing          | React Router                              |
+| HTTP Client      | Axios or Fetch API                        |
+| Backend          | Python + FastAPI                          |
+| Database         | MongoDB Atlas                             |
+| MongoDB Driver   | PyMongo                                   |
+| Validation       | Pydantic                                  |
+| Authentication   | JWT + secure password hashing             |
+| AI               | External AI API (provider to be selected) |
+| API Testing      | Postman                                   |
+| Version Control  | Git + GitHub                              |
+| Frontend Hosting | Vercel                                    |
+| Backend Hosting  | Render                                    |
+
+## 5. High-Level Architecture
+
+```text
+Browser
+   |
+   v
+React + Vite Frontend (Vercel)
+   |
+   | HTTPS REST API
+   v
+Python FastAPI Backend (Render)
+   |                     |
+   v                     v
+MongoDB Atlas        External AI API
+```
+
+The frontend must never call the AI provider using a secret API key. All AI requests will go through the backend. API credentials and database connection strings will be stored as backend environment variables.
+
+## 6. AI Diagnosis Workflow
+
+1. The user selects an appliance category or an appliance from their inventory.
+2. The user describes the symptoms.
+3. The frontend sends the request to the FastAPI backend.
+4. The backend validates the input and checks the user's access.
+5. The backend sends relevant context to the configured AI provider.
+6. The AI provider returns a structured response.
+7. The backend validates and stores the diagnosis.
+8. The frontend displays possible causes, safe checks, warnings, and next steps.
+
+AI responses will be treated as suggestions, not confirmed diagnoses. The application will prioritize safety and recommend professional assistance for hazardous or uncertain cases.
+
+## 7. Proposed Repository Structure
+
+```text
+FixQuest-AI/
+|
+|-- frontend/
+|   |-- public/
+|   |-- src/
+|   |   |-- assets/
+|   |   |-- components/
+|   |   |-- pages/
+|   |   |-- services/
+|   |   |-- hooks/
+|   |   |-- context/
+|   |   |-- App.jsx
+|   |   `-- main.jsx
+|   `-- package.json
+|
+|-- backend/
+|   |-- app/
+|   |   |-- routes/
+|   |   |-- models/
+|   |   |-- schemas/
+|   |   |-- services/
+|   |   |-- ai/
+|   |   |-- database.py
+|   |   `-- main.py
+|   |-- tests/
+|   `-- requirements.txt
+|
+|-- docs/
+|-- .gitignore
+`-- README.md
+```
+
+The structure may be adjusted as implementation progresses.
+
+## 8. Local Development Setup
+
+### Prerequisites
+
+Install the following tools:
+
+- Node.js (LTS version recommended)
+- Python 3
+- Git
+- MongoDB Atlas account, or a local MongoDB instance
+- VS Code (recommended)
+
+### Clone the repository
+
+```bash
+git clone <YOUR_GITHUB_REPOSITORY_URL>
+cd FixQuest-AI
+```
+
+### Frontend setup
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Vite will print the local development URL in the terminal.
+
+### Backend setup
+
+Open a separate terminal:
+
+```powershell
+cd backend
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Create a `backend/.env` file using the environment variable names listed below. Do not commit this file.
+
+Start the API:
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+The API documentation will normally be available at:
+
+- Swagger UI: `http://127.0.0.1:8000/docs`
+- ReDoc: `http://127.0.0.1:8000/redoc`
+
+## 9. Environment Variables
+
+Create `backend/.env` locally:
+
+```env
+APP_NAME=FixQuest AI
+ENVIRONMENT=development
+SECRET_KEY=replace_with_a_long_random_secret
+MONGODB_URI=your_mongodb_connection_string
+DATABASE_NAME=fixquest_ai
+AI_API_KEY=your_ai_provider_api_key
+AI_MODEL=your_selected_model
+FRONTEND_URL=http://localhost:5173
+```
+
+These are planned configuration names. The implementation may add or rename variables as the selected AI provider and deployment setup are finalized.
+
+**Security rules:**
+
+- Never commit `.env` files.
+- Never put AI API keys in frontend code.
+- Never publish database credentials or JWT secrets.
+- Use separate development and production credentials.
+- Restrict database access and configure allowed frontend origins.
+
+## 10. Planned API Areas
+
+The backend is expected to expose REST endpoints similar to:
+
+| Area        | Example endpoint              | Purpose                       |
+| ----------- | ----------------------------- | ----------------------------- |
+| Health      | `GET /api/health`             | Check API status              |
+| Auth        | `POST /api/auth/register`     | Register a user               |
+| Auth        | `POST /api/auth/login`        | Authenticate a user           |
+| Appliances  | `GET /api/appliances`         | List user's appliances        |
+| Appliances  | `POST /api/appliances`        | Add an appliance              |
+| Appliances  | `GET /api/appliances/{id}`    | Get appliance details         |
+| Appliances  | `PUT /api/appliances/{id}`    | Update an appliance           |
+| Appliances  | `DELETE /api/appliances/{id}` | Delete an appliance           |
+| Diagnosis   | `POST /api/diagnoses`         | Request AI-assisted diagnosis |
+| Diagnosis   | `GET /api/diagnoses`          | View diagnosis history        |
+| Maintenance | `/api/maintenance`            | Manage maintenance tasks      |
+| Repairs     | `/api/repairs`                | Manage repair records         |
+
+These are planned endpoints and will be implemented in stages.
+
+## 11. Development Roadmap
+
+| Phase | Work                                                            |
+| ----- | --------------------------------------------------------------- |
+| 1     | Environment setup, repository, requirements, and initial design |
+| 2     | React frontend foundation and responsive UI                     |
+| 3     | FastAPI backend and MongoDB integration                         |
+| 4     | Authentication and appliance CRUD                               |
+| 5     | External AI API integration and diagnosis history               |
+| 6     | Maintenance planner, warranty, and repair records               |
+| 7     | Admin dashboard and technician directory                        |
+| 8     | Integration, testing, security, and bug fixing                  |
+| 9     | Deployment and project documentation                            |
+
+## 12. Deployment Plan
+
+- **Frontend:** Vercel
+- **Backend:** Render
+- **Database:** MongoDB Atlas
+
+Production environment variables must be configured in the hosting provider's dashboard. The frontend's production API base URL must point to the deployed backend. CORS must allow the deployed frontend domain.
+
+Free hosting plans may have resource limits or backend cold starts. Deployment configuration will be verified during the deployment phase.
+
+## 13. Testing Plan
+
+- Test registration, login, and authorization.
+- Test appliance CRUD operations.
+- Test valid, invalid, empty, and unusually long symptom descriptions.
+- Test AI API failures, timeouts, malformed responses, and rate limits.
+- Verify diagnosis records belong only to the authenticated user.
+- Test maintenance task creation, updates, and completion.
+- Test responsive layouts on desktop and mobile.
+- Verify that secrets are not exposed in frontend bundles or Git history.
+
+## 14. Current Project Status
+
+**Status:** Planning and environment setup.
+
+The technology stack and initial scope are proposed. Implementation, API provider selection, database collections, and final UI design will be completed during development.
+
+## 15. Future Enhancements
+
+- Image-assisted appliance inspection
+- Technician booking and service-provider marketplace
+- Spare-parts information
+- More appliance categories
+- Email or push maintenance reminders
+- Multilingual support
+- Improved troubleshooting using verified manuals and curated knowledge sources
+
+---
+
+## Project Disclaimer
+
+FixQuest AI is an educational software project that provides informational troubleshooting assistance. AI-generated results may be inaccurate. The application is not a substitute for professional diagnosis, manufacturer instructions, or qualified repair services. Hazardous repairs must be handled by qualified professionals.
