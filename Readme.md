@@ -6,3 +6,7 @@ Welcome to **AI-Based Web Apps**! This repository features modern web applicatio
 * **Intelligent Features:** Practical implementations of AI APIs, LLMs, and ML models.
 * **Modern Web Stack:** Built with responsive, user-friendly frontend and scalable backend architectures.
 * **Ready to Explore:** Clean, well-documented codebases for learning, testing, and deployment.
+
+
+
+https://www.youtube.com/shorts/jZrO-S8U_EA
