@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scroll Animation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 500vh; /* 500vh ensures we have plenty to scroll */
+            background-color: #000;
+        }
+
+        canvas {
+            display: block;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            max-width: 100vw;
+            max-height: 100vh;
+            object-fit: contain;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="scroll-canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById("scroll-canvas");
+        const context = canvas.getContext("2d");
+
+        const frameCount = 300;
+        // The images are ezgif-frame-001.jpg through ezgif-frame-300.jpg
+        const currentFrame = index => (
+            `pics/ezgif-frame-${index.toString().padStart(3, '0')}.jpg`
+        );
+
+        const images = [];
+        let targetIndex = 0;
+        let currentIndex = 0;
+
+        // Preload valid images first
+        for (let i = 1; i <= frameCount; i++) {
+            const img = new Image();
+            img.src = currentFrame(i);
+            images.push(img);
+        }
+
+        // Setup base resolution once the first image is loaded
+        images[0].onload = () => {
+            canvas.width = images[0].naturalWidth || 1920;
+            canvas.height = images[0].naturalHeight || 1080;
+            render(0);
+        };
+
+        function render(index) {
+            if (images[index] && images[index].complete) {
+                context.clearRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(images[index], 0, 0);
+            }
+        }
+
+        // Listen for scroll changes
+        window.addEventListener('scroll', () => {
+            const scrollTop = document.documentElement.scrollTop;
+            const maxScrollTop = document.documentElement.scrollHeight - window.innerHeight;
+            const scrollFraction = scrollTop / maxScrollTop;
+            
+            // map [0,1] to [0, 299]
+            targetIndex = Math.min(
+                frameCount - 1,
+                Math.floor(scrollFraction * frameCount)
+            );
+        });
+
+        // Request animation loop for smooth interpolation
+        function update() {
+            if (currentIndex !== targetIndex) {
+                currentIndex += (targetIndex - currentIndex) * 0.08;
+                
+                if (Math.abs(targetIndex - currentIndex) < 0.1) {
+                    currentIndex = targetIndex;
+                }
+                
+                render(Math.round(currentIndex));
+            }
+            requestAnimationFrame(update);
+        }
+
+        requestAnimationFrame(update);
+    </script>
+</body>
+</html>
