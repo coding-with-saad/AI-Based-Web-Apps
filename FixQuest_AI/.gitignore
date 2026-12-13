@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+
+# Build metadata
+*.tsbuildinfo
+
+# Database dumps and private key material (never commit)
+*.archive
+*.dump
+dump/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Logs / editors / OS
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

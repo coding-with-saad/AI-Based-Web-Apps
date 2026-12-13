@@ -55,7 +55,7 @@ The application will be designed so additional categories can be introduced late
 | ---------------- | ----------------------------------------- |
 | Frontend         | React.js + Vite                           |
 | Styling          | Tailwind CSS                              |
-| Language         | JavaScript                                |
+| Language         | TypeScript                                |
 | Routing          | React Router                              |
 | HTTP Client      | Axios or Fetch API                        |
 | Backend          | Python + FastAPI                          |
@@ -261,7 +261,9 @@ These are planned endpoints and will be implemented in stages.
 
 Production environment variables must be configured in the hosting provider's dashboard. The frontend's production API base URL must point to the deployed backend. CORS must allow the deployed frontend domain.
 
-Free hosting plans may have resource limits or backend cold starts. Deployment configuration will be verified during the deployment phase.
+See `docs/deployment.md` for the complete Render/Vercel/Atlas setup, environment variable reference, health checks, backup guidance, release checklist, demo script, and known limitations. **No deployment has been performed or verified from this repository.**
+
+Free hosting plans may have resource limits or backend cold starts. Deployment configuration is documented but remains unverified until actually deployed.
 
 ## 13. Testing Plan
 
@@ -276,9 +278,9 @@ Free hosting plans may have resource limits or backend cold starts. Deployment c
 
 ## 14. Current Project Status
 
-**Status:** Planning and environment setup.
+**Status:** Implemented locally through Phase 23 (deployment/release documentation). Not deployed.
 
-The technology stack and initial scope are proposed. Implementation, API provider selection, database collections, and final UI design will be completed during development.
+The backend, frontend, tests, security audit, and deployment documentation are in place. Production deployment, live Atlas verification, and any custom domain setup remain unperformed and must not be claimed until actually completed and verified.
 
 ## 15. Future Enhancements
 

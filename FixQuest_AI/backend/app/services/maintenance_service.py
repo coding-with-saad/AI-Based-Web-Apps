@@ -1,0 +1,260 @@
+"""Maintenance planner business logic (owner-scoped)."""
+
+from __future__ import annotations
+
+import calendar
+from datetime import date, datetime, time, timezone
+from typing import Any
+
+from bson import ObjectId
+
+from app.core.errors import ApiError, ErrorCode
+from app.core.ids import is_valid_object_id, parse_object_id
+from app.core.time import utcnow
+from app.repositories.appliances import ApplianceRepository
+from app.repositories.maintenance import MaintenanceRepository
+from app.schemas.maintenance import (
+    MaintenanceCreate,
+    MaintenanceResponse,
+    MaintenanceStatus,
+    MaintenanceUpdate,
+    Recurrence,
+    today_utc,
+)
+
+UPCOMING_WINDOW_DAYS = 7
+
+RECURRENCE_MONTHS: dict[str, int] = {
+    Recurrence.MONTHLY.value: 1,
+    Recurrence.QUARTERLY.value: 3,
+    Recurrence.SEMI_ANNUAL.value: 6,
+    Recurrence.ANNUAL.value: 12,
+}
+
+
+def add_months(value: date, months: int) -> date:
+    """Add calendar months, clamping the day to the target month's length."""
+    month_index = value.month - 1 + months
+    year = value.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
+def _date_to_utc_midnight(value: date) -> datetime:
+    return datetime.combine(value, time.min, tzinfo=timezone.utc)
+
+
+def _as_date(value: Any) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raise TypeError("Expected a date or datetime for due_date.")
+
+
+def _not_found(message: str = "Maintenance task not found.") -> ApiError:
+    return ApiError(ErrorCode.NOT_FOUND, message, status_code=404)
+
+
+def _conflict(message: str) -> ApiError:
+    return ApiError(ErrorCode.CONFLICT, message, status_code=409)
+
+
+def serialize_task(document: dict[str, Any]) -> MaintenanceResponse:
+    due = _as_date(document["due_date"])
+    today = today_utc()
+    days_until_due = (due - today).days
+    status = MaintenanceStatus(document.get("status", MaintenanceStatus.PENDING.value))
+    is_open = status == MaintenanceStatus.PENDING
+
+    return MaintenanceResponse(
+        id=str(document["_id"]),
+        appliance_id=(
+            str(document["appliance_id"]) if document.get("appliance_id") else None
+        ),
+        title=document["title"],
+        description=document.get("description"),
+        category=document.get("category"),
+        due_date=due,
+        recurrence=Recurrence(document.get("recurrence", Recurrence.NONE.value)),
+        status=status,
+        completed_at=document.get("completed_at"),
+        is_overdue=is_open and days_until_due < 0,
+        is_upcoming=is_open and 0 <= days_until_due <= UPCOMING_WINDOW_DAYS,
+        days_until_due=days_until_due,
+        created_at=document["created_at"],
+        updated_at=document["updated_at"],
+    )
+
+
+def _resolve_appliance(
+    appliance_repo: ApplianceRepository, owner_id: ObjectId, value: str | None
+) -> ObjectId | None:
+    if value is None:
+        return None
+    if not is_valid_object_id(value):
+        raise _not_found("Appliance not found.")
+    appliance_id = parse_object_id(value)
+    if appliance_repo.get_by_id(owner_id, appliance_id) is None:
+        raise _not_found("Appliance not found.")
+    return appliance_id
+
+
+def create_task(
+    repo: MaintenanceRepository,
+    appliance_repo: ApplianceRepository,
+    owner_id: ObjectId,
+    payload: MaintenanceCreate,
+) -> dict[str, Any]:
+    data = payload.model_dump()
+    data["appliance_id"] = _resolve_appliance(appliance_repo, owner_id, payload.appliance_id)
+    data["category"] = payload.category.value if payload.category else None
+    data["due_date"] = _date_to_utc_midnight(payload.due_date)
+    data["recurrence"] = payload.recurrence.value
+    data["status"] = MaintenanceStatus.PENDING.value
+    data["completed_at"] = None
+    data.pop("next_task_id", None)
+    return repo.create(owner_id, data)
+
+
+def get_task(
+    repo: MaintenanceRepository, owner_id: ObjectId, task_id: ObjectId
+) -> dict[str, Any]:
+    document = repo.get_by_id(owner_id, task_id)
+    if document is None:
+        raise _not_found()
+    return document
+
+
+def list_tasks(
+    repo: MaintenanceRepository,
+    owner_id: ObjectId,
+    *,
+    status: str | None,
+    appliance_id: ObjectId | None,
+    due_before: date | None,
+    skip: int,
+    limit: int,
+) -> tuple[list[dict[str, Any]], int]:
+    due_limit = _date_to_utc_midnight(due_before) if due_before is not None else None
+    return repo.list_by_owner(
+        owner_id,
+        status=status,
+        appliance_id=appliance_id,
+        due_before=due_limit,
+        skip=skip,
+        limit=limit,
+    )
+
+
+def _maybe_spawn_next_occurrence(
+    repo: MaintenanceRepository, owner_id: ObjectId, document: dict[str, Any]
+) -> dict[str, Any]:
+    """Create the next pending occurrence once, when a recurring task completes.
+
+    The link is recorded as `next_task_id` so reopening/re-completing cannot
+    duplicate occurrences. This is scheduling only; no notification is sent.
+    """
+    if document.get("status") != MaintenanceStatus.COMPLETED.value:
+        return document
+    if document.get("next_task_id"):
+        return document
+    recurrence = document.get("recurrence", Recurrence.NONE.value)
+    if recurrence not in RECURRENCE_MONTHS:
+        return document
+
+    next_due = add_months(_as_date(document["due_date"]), RECURRENCE_MONTHS[recurrence])
+    next_document = repo.create(
+        owner_id,
+        {
+            "appliance_id": document.get("appliance_id"),
+            "title": document["title"],
+            "description": document.get("description"),
+            "category": document.get("category"),
+            "due_date": _date_to_utc_midnight(next_due),
+            "recurrence": recurrence,
+            "status": MaintenanceStatus.PENDING.value,
+            "completed_at": None,
+        },
+    )
+    repo.set_next_task_id(owner_id, document["_id"], next_document["_id"])
+    return repo.get_by_id(owner_id, document["_id"]) or document
+
+
+def _apply_status(
+    repo: MaintenanceRepository,
+    owner_id: ObjectId,
+    document: dict[str, Any],
+    status: MaintenanceStatus,
+    *,
+    spawn_next: bool = False,
+) -> dict[str, Any]:
+    updates: dict[str, Any] = {"status": status.value}
+    if status == MaintenanceStatus.COMPLETED:
+        updates["completed_at"] = document.get("completed_at") or utcnow()
+    else:
+        updates["completed_at"] = None
+
+    updated = repo.update_by_owner(owner_id, document["_id"], updates)
+    if updated is None:
+        raise _not_found()
+    if spawn_next:
+        return _maybe_spawn_next_occurrence(repo, owner_id, updated)
+    return updated
+
+
+def update_task(
+    repo: MaintenanceRepository,
+    appliance_repo: ApplianceRepository,
+    owner_id: ObjectId,
+    task_id: ObjectId,
+    payload: MaintenanceUpdate,
+) -> dict[str, Any]:
+    document = get_task(repo, owner_id, task_id)
+    updates = payload.model_dump(exclude_unset=True)
+
+    if "appliance_id" in updates:
+        updates["appliance_id"] = _resolve_appliance(
+            appliance_repo, owner_id, payload.appliance_id
+        )
+    if "category" in updates:
+        updates["category"] = payload.category.value if payload.category else None
+    if "due_date" in updates:
+        updates["due_date"] = _date_to_utc_midnight(payload.due_date)
+    if "recurrence" in updates:
+        updates["recurrence"] = payload.recurrence.value
+    if "status" in updates:
+        new_status = payload.status
+        updates["status"] = new_status.value
+        if new_status == MaintenanceStatus.COMPLETED:
+            updates["completed_at"] = document.get("completed_at") or utcnow()
+        else:
+            updates["completed_at"] = None
+
+    updated = repo.update_by_owner(owner_id, task_id, updates)
+    if updated is None:
+        raise _not_found()
+    # Editing status does not auto-create the next occurrence; only the
+    # explicit `/complete` action schedules recurrence.
+    return updated
+
+
+def complete_task(
+    repo: MaintenanceRepository, owner_id: ObjectId, task_id: ObjectId
+) -> dict[str, Any]:
+    document = get_task(repo, owner_id, task_id)
+    if document.get("status") == MaintenanceStatus.COMPLETED.value:
+        raise _conflict("Maintenance task is already completed.")
+    if document.get("status") == MaintenanceStatus.SKIPPED.value:
+        raise _conflict("A skipped task must be reopened before completion.")
+    return _apply_status(
+        repo, owner_id, document, MaintenanceStatus.COMPLETED, spawn_next=True
+    )
+
+
+def delete_task(
+    repo: MaintenanceRepository, owner_id: ObjectId, task_id: ObjectId
+) -> None:
+    if not repo.delete_by_owner(owner_id, task_id):
+        raise _not_found()
