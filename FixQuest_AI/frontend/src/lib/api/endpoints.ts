@@ -8,6 +8,9 @@ import type {
   ApplianceStatus,
   AuditLog,
   AuthTokenResponse,
+  ConversationDetail,
+  ConversationExchange,
+  ConversationList,
   Diagnosis,
   DiagnosisFeedback,
   Feedback,
@@ -131,6 +134,19 @@ export const diagnosesApi = {
       note?: string | null;
     },
   ) => api.post<DiagnosisFeedback>(`/v1/diagnoses/${id}/feedback`, input),
+};
+
+export const conversationsApi = {
+  list: (query?: PaginationQuery) =>
+    api.get<ConversationList>("/v1/conversations", { query }),
+  get: (id: string) => api.get<ConversationDetail>(`/v1/conversations/${id}`),
+  create: (input: { title?: string | null; category?: ApplianceCategory | null }) =>
+    api.post<ConversationDetail>("/v1/conversations", input),
+  exchange: (id: string, content: string) =>
+    api.post<ConversationExchange>(`/v1/conversations/${id}/exchange`, {
+      content,
+    }),
+  remove: (id: string) => api.delete(`/v1/conversations/${id}`),
 };
 
 export const maintenanceApi = {

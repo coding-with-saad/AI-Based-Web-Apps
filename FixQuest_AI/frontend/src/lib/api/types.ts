@@ -43,6 +43,7 @@ export interface User {
   full_name: string;
   role: "user" | "admin";
   is_active: boolean;
+  is_demo?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +52,7 @@ export interface AuthTokenResponse {
   access_token: string;
   token_type: "bearer";
   expires_in: number;
+  firebase_custom_token?: string | null;
 }
 
 export interface Appliance {
@@ -166,6 +168,44 @@ export interface Technician {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  category: ApplianceCategory | null;
+  message_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConversationMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  diagnosis_id: string | null;
+  ai_response: DiagnosisResponse | null;
+  urgency: Urgency | null;
+  safety_flags: string[];
+  ai_generated: boolean | null;
+  created_at: string;
+}
+
+export interface ConversationDetail extends Conversation {
+  messages: ConversationMessage[];
+}
+
+export interface ConversationList {
+  items: Conversation[];
+  total: number;
+  retention_limit: number;
+  retention_notice: string;
+}
+
+export interface ConversationExchange {
+  user_message: ConversationMessage;
+  assistant_message: ConversationMessage;
+  diagnosis: Diagnosis;
 }
 
 export interface DiagnosisFeedback {

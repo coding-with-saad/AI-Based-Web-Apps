@@ -24,21 +24,26 @@ class UserRepository:
         self,
         *,
         email: str,
-        password_hash: str,
+        password_hash: str | None,
         full_name: str,
         role: str = "user",
+        is_demo: bool = False,
         now: datetime | None = None,
     ) -> dict[str, Any]:
         timestamp = now or utcnow()
-        document = {
+        document: dict[str, Any] = {
             "email": email,
-            "password_hash": password_hash,
             "full_name": full_name,
             "role": role,
             "is_active": True,
+            "is_demo": is_demo,
             "created_at": timestamp,
             "updated_at": timestamp,
         }
+        # Firebase-backed accounts carry no local password hash. Keeping the
+        # field absent (rather than null) preserves legacy semantics.
+        if password_hash is not None:
+            document["password_hash"] = password_hash
         result = self.collection.insert_one(document)
         document["_id"] = result.inserted_id
         return document
@@ -92,3 +97,7 @@ class UserRepository:
             {"$set": payload},
             return_document=ReturnDocument.AFTER,
         )
+
+    def delete_user(self, user_id: ObjectId) -> None:
+        """Delete a user document (used only for registration rollback)."""
+        self.collection.delete_one({"_id": user_id})

@@ -139,6 +139,7 @@ export function UserMenu() {
               <Badge variant={user.role === "admin" ? "brand" : "neutral"}>
                 {user.role === "admin" ? "Administrator" : "Member"}
               </Badge>
+              {user.is_demo ? <Badge variant="warning">Demo account</Badge> : null}
               {!user.is_active ? <Badge variant="warning">Inactive</Badge> : null}
             </div>
           </div>

@@ -52,7 +52,7 @@ export function RequireGuest({ children }: { children: ReactNode }) {
 }
 
 export function RequireAdmin({ children }: { children: ReactNode }) {
-  const { status, user } = useAuth();
+  const { status, user, isAdmin } = useAuth();
   const location = useLocation();
 
   if (status === "initializing") {
@@ -67,7 +67,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
       />
     );
   }
-  if (user.role !== "admin") {
+  if (!isAdmin) {
     return <ForbiddenPage />;
   }
   return <>{children}</>;

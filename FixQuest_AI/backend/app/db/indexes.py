@@ -16,12 +16,14 @@ from app.db.client import assert_safe_database_for_environment
 from app.db.collections import (
     APPLIANCES,
     AUDIT_LOGS,
+    AUTH_IDENTITIES,
     DIAGNOSES,
     FEEDBACK,
     MAINTENANCE_TASKS,
     TECHNICIANS,
     USERS,
     WARRANTIES,
+    CONVERSATIONS,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,14 @@ INDEX_SPECS: dict[str, list[IndexModel]] = {
     USERS: [
         IndexModel([("email", ASCENDING)], unique=True, name="uniq_users_email"),
         IndexModel([("role", ASCENDING)], name="users_role"),
+    ],
+    AUTH_IDENTITIES: [
+        IndexModel(
+            [("user_id", ASCENDING)],
+            unique=True,
+            name="uniq_auth_identities_user_id",
+        ),
+        IndexModel([("email", ASCENDING)], name="auth_identities_email"),
     ],
     APPLIANCES: [
         IndexModel(
@@ -111,6 +121,12 @@ INDEX_SPECS: dict[str, list[IndexModel]] = {
         IndexModel(
             [("actor_id", ASCENDING), ("created_at", DESCENDING)],
             name="audit_actor_created",
+        ),
+    ],
+    CONVERSATIONS: [
+        IndexModel(
+            [("owner_id", ASCENDING), ("created_at", ASCENDING)],
+            name="conversations_owner_created",
         ),
     ],
 }

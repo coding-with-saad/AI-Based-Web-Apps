@@ -5,19 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from bson import ObjectId
-from pymongo.database import Database
 
 from app.core.errors import ApiError, ErrorCode
-from app.db.collections import (
-    APPLIANCES,
-    AUDIT_LOGS,
-    DIAGNOSES,
-    FEEDBACK,
-    MAINTENANCE_TASKS,
-    TECHNICIANS,
-    USERS,
-    WARRANTIES,
-)
+from app.db.collections import FEEDBACK, USERS
 from app.repositories.audit import AuditRepository
 from app.repositories.feedback import FeedbackRepository
 from app.repositories.users import UserRepository
@@ -87,6 +77,9 @@ def update_user(
 
     updates = payload.model_dump(exclude_unset=True)
 
+    if target.get("is_demo") and updates.get("role") == "admin":
+        raise _conflict("Demo accounts cannot be promoted to administrators.")
+
     demoting = updates.get("role") == "user" and target.get("role") == "admin"
     deactivating = updates.get("is_active") is False and bool(
         target.get("is_active", True)
@@ -119,48 +112,9 @@ def update_user(
     return updated
 
 
-def collect_stats(db: Database) -> AdminStatsResponse:
+def collect_stats(stats_repo: Any) -> AdminStatsResponse:
     """Bounded, read-only dashboard counts (no unbounded scans returned)."""
-    feedback_collection = db[FEEDBACK]
-    legacy_pending = {
-        "$or": [
-            {"review_status": "pending"},
-            {"review_status": {"$exists": False}},
-        ]
-    }
-    return AdminStatsResponse(
-        users_total=db[USERS].count_documents({}, limit=1_000_000),
-        users_active=db[USERS].count_documents({"is_active": True}, limit=1_000_000),
-        admins_total=db[USERS].count_documents({"role": "admin"}, limit=1_000_000),
-        admins_active=db[USERS].count_documents(
-            {"role": "admin", "is_active": True}, limit=1_000_000
-        ),
-        appliances_total=db[APPLIANCES].count_documents({}, limit=1_000_000),
-        appliances_active=db[APPLIANCES].count_documents(
-            {"status": "active"}, limit=1_000_000
-        ),
-        diagnoses_total=db[DIAGNOSES].count_documents({}, limit=1_000_000),
-        maintenance_tasks_total=db[MAINTENANCE_TASKS].count_documents({}, limit=1_000_000),
-        warranties_total=db[WARRANTIES].count_documents({}, limit=1_000_000),
-        technicians_total=db[TECHNICIANS].count_documents({}, limit=1_000_000),
-        technicians_active=db[TECHNICIANS].count_documents(
-            {"is_active": True}, limit=1_000_000
-        ),
-        technicians_demo=db[TECHNICIANS].count_documents(
-            {"is_demo": True}, limit=1_000_000
-        ),
-        feedback_total=feedback_collection.count_documents({}, limit=1_000_000),
-        feedback_pending=feedback_collection.count_documents(
-            legacy_pending, limit=1_000_000
-        ),
-        feedback_approved=feedback_collection.count_documents(
-            {"review_status": "approved"}, limit=1_000_000
-        ),
-        feedback_rejected=feedback_collection.count_documents(
-            {"review_status": "rejected"}, limit=1_000_000
-        ),
-        audit_logs_total=db[AUDIT_LOGS].count_documents({}, limit=1_000_000),
-    )
+    return AdminStatsResponse(**stats_repo.snapshot())
 
 
 def serialize_admin_feedback(document: dict[str, Any]) -> AdminFeedbackResponse:

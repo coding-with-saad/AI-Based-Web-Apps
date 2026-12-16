@@ -27,6 +27,23 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
+    # Authentication backend: legacy JWT, dual (JWT + Firebase), or Firebase.
+    auth_mode: str = "legacy"
+    firebase_project_id: str = ""
+    firebase_credentials_json: str = ""
+    firebase_credentials_path: str = ""
+    google_application_credentials: str = ""
+    firebase_auth_emulator_host: str = ""
+    firebase_check_revoked: bool = False
+    firebase_enable_legacy_linking: bool = True
+
+    # Data backend: `mongodb` keeps the Phase 1 bridge during the phased
+    # cutover; `firestore` uses the native Firebase Firestore repositories.
+    data_backend: str = "mongodb"
+    firestore_database: str = "(default)"
+    firestore_emulator_host: str = ""
+    firestore_conversation_limit: int = 10
+
     mongodb_uri: str = ""
     database_name: str = "fixquest_ai"
     mongodb_server_selection_timeout_ms: int = 5000
@@ -50,6 +67,32 @@ class Settings(BaseSettings):
     def cors_origins(self) -> list[str]:
         """Return configured CORS origins, split on commas."""
         return [origin.strip() for origin in self.frontend_url.split(",") if origin.strip()]
+
+    @property
+    def firebase_configured(self) -> bool:
+        """Whether enough Firebase settings exist to attempt initialization."""
+        return bool(
+            self.firebase_project_id.strip()
+            and (
+                self.firebase_credentials_json.strip()
+                or self.firebase_credentials_path.strip()
+                or self.google_application_credentials.strip()
+                or self.firebase_auth_emulator_host.strip()
+                or self.firestore_emulator_host.strip()
+            )
+        )
+
+    @property
+    def firestore_enabled(self) -> bool:
+        return self.data_backend.strip().lower() == "firestore"
+
+    @property
+    def firestore_configured(self) -> bool:
+        return bool(self.firestore_enabled and self.firebase_configured)
+
+
+_VALID_AUTH_MODES = frozenset({"legacy", "dual", "firebase"})
+_VALID_DATA_BACKENDS = frozenset({"mongodb", "firestore"})
 
 
 # Placeholder secrets that must never reach a production deployment.
@@ -75,9 +118,47 @@ def assert_secure_production_settings(settings: Settings) -> None:
     deployment must provide a strong JWT secret and must not allow a wildcard
     CORS origin, otherwise tokens could be forged or any site could call the API.
     """
+    mode = settings.auth_mode.strip().lower()
+    if mode not in _VALID_AUTH_MODES:
+        raise RuntimeError(
+            "AUTH_MODE must be one of: legacy, dual, firebase."
+        )
+
+    backend = settings.data_backend.strip().lower()
+    if backend not in _VALID_DATA_BACKENDS:
+        raise RuntimeError("DATA_BACKEND must be one of: mongodb, firestore.")
+
     environment = settings.environment.strip().lower()
     if environment not in {"production", "prod"}:
         return
+
+    if backend == "firestore":
+        if not settings.firebase_project_id.strip():
+            raise RuntimeError(
+                "FIREBASE_PROJECT_ID is required when DATA_BACKEND is firestore."
+            )
+        if not settings.firebase_configured:
+            raise RuntimeError(
+                "Firebase credentials are required when DATA_BACKEND is firestore."
+            )
+        if settings.firestore_emulator_host.strip():
+            raise RuntimeError(
+                "FIRESTORE_EMULATOR_HOST must not be set in production."
+            )
+
+    if mode in {"dual", "firebase"}:
+        if not settings.firebase_project_id.strip():
+            raise RuntimeError(
+                "FIREBASE_PROJECT_ID is required when AUTH_MODE is dual or firebase."
+            )
+        if not settings.firebase_configured:
+            raise RuntimeError(
+                "Firebase credentials are required when AUTH_MODE is dual or firebase."
+            )
+        if settings.firebase_auth_emulator_host.strip():
+            raise RuntimeError(
+                "FIREBASE_AUTH_EMULATOR_HOST must not be set in production."
+            )
 
     secret = settings.secret_key.strip()
     if secret.lower() in _WEAK_SECRET_KEYS or len(secret) < _MIN_PRODUCTION_SECRET_LENGTH:

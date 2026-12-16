@@ -20,7 +20,7 @@ import {
 import type { FieldErrors } from "../lib/auth/validation";
 
 export function ProfilePage() {
-  const { user, logout, updateProfile } = useAuth();
+  const { user, logout, updateProfile, isDemo } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -122,9 +122,12 @@ export function ProfilePage() {
         title="Profile"
         description="Manage your display name and password. Email changes are not available yet."
         actions={
-          <Badge variant={user.role === "admin" ? "brand" : "neutral"}>
-            {user.role === "admin" ? "Administrator" : "Member"}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={user.role === "admin" ? "brand" : "neutral"}>
+              {user.role === "admin" ? "Administrator" : "Member"}
+            </Badge>
+            {isDemo ? <Badge variant="warning">Demo account</Badge> : null}
+          </div>
         }
       />
 

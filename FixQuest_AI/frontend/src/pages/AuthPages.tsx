@@ -11,6 +11,8 @@ import { PasswordInput } from "../components/ui/PasswordInput";
 import { useToast } from "../components/ui/Toast";
 import { ApiError } from "../lib/api/client";
 import { useAuth } from "../lib/auth/AuthContext";
+import { firebaseSendPasswordReset } from "../lib/auth/firebaseAuth";
+import { isFirebaseAuthEnabled } from "../lib/firebase/config";
 import {
   apiFieldErrors,
   hasErrors,
@@ -176,6 +178,16 @@ export function LoginPage() {
         <Button type="submit" className="w-full" loading={submitting}>
           {submitting ? "Signing in…" : "Sign in"}
         </Button>
+        {isFirebaseAuthEnabled() ? (
+          <div className="text-right">
+            <Link
+              to="/forgot-password"
+              className="text-sm font-medium text-brand hover:text-brand-strong"
+            >
+              Forgot password?
+            </Link>
+          </div>
+        ) : null}
         <p className="text-xs leading-5 text-muted">
           For security, this session is kept in memory and ends when the page is
           reloaded or you sign out.
@@ -374,6 +386,122 @@ export function RegisterPage() {
       >
         <ArrowLeft aria-hidden="true" className="size-4" />
         Back to overview
+      </Link>
+    </AuthFrame>
+  );
+}
+
+export function ForgotPasswordPage() {
+  const { toast } = useToast();
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const enabled = isFirebaseAuthEnabled();
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFormError(null);
+    setSent(false);
+
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setError("Enter your email address.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setError(null);
+
+    if (!enabled) {
+      setFormError(
+        "Password reset is available once Firebase Authentication is configured.",
+      );
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await firebaseSendPasswordReset(trimmed);
+      setSent(true);
+      toast({
+        title: "Reset email sent",
+        description: "Check your inbox for the password reset link.",
+        variant: "success",
+      });
+    } catch (authError) {
+      setFormError(
+        errorMessage(
+          authError,
+          "Unable to send the reset email. Please try again.",
+        ),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <AuthFrame
+      title="Reset your password"
+      description="We will email you a secure link to choose a new password."
+      footer={
+        <>
+          Remembered it?{" "}
+          <Link to="/login" className="font-medium text-brand hover:text-brand-strong">
+            Back to sign in
+          </Link>
+        </>
+      }
+    >
+      <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+        {formError ? (
+          <Alert variant="danger" title="Reset email failed">
+            {formError}
+          </Alert>
+        ) : null}
+        {sent ? (
+          <Alert variant="success" title="Check your email">
+            If an account exists for {email.trim()}, a reset link is on its way.
+          </Alert>
+        ) : null}
+
+        <FormField id="reset-email" label="Email" required error={error ?? undefined}>
+          <Input
+            id="reset-email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            autoFocus
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setError(null);
+            }}
+            invalid={Boolean(error)}
+            disabled={submitting}
+          />
+        </FormField>
+
+        <Button type="submit" className="w-full" loading={submitting}>
+          {submitting ? "Sending…" : "Send reset link"}
+        </Button>
+        <p className="text-xs leading-5 text-muted">
+          For privacy, the confirmation message is the same whether or not an
+          account exists.
+        </p>
+      </form>
+
+      <Link
+        to="/login"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
+      >
+        <ArrowLeft aria-hidden="true" className="size-4" />
+        Back to sign in
       </Link>
     </AuthFrame>
   );

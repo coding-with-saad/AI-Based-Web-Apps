@@ -155,6 +155,12 @@ export function DiagnosesPage() {
         }
       />
 
+      <Alert variant="info" title="AI conversation retention">
+        Only your latest 10 AI troubleshooting conversations are kept. Starting an
+        11th conversation permanently removes the oldest one. Saved diagnosis
+        records are not affected.
+      </Alert>
+
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-card border border-line bg-surface p-4 shadow-soft">
         <div className="grid w-full gap-3 sm:grid-cols-3 lg:w-auto lg:grid-cols-[12rem_14rem_auto]">
           <div>

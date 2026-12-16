@@ -4,12 +4,11 @@ from typing import Any, Literal
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, Query
-from pymongo.database import Database
 
 from app.core.deps import (
     get_audit_repository,
-    get_db,
     get_feedback_repository,
+    get_stats_repository,
     get_user_repository,
     require_admin,
 )
@@ -129,8 +128,8 @@ def update_user(
 
 
 @router.get("/stats", response_model=AdminStatsResponse)
-def stats(db: Database = Depends(get_db)) -> AdminStatsResponse:
-    return admin_service.collect_stats(db)
+def stats(stats_repo=Depends(get_stats_repository)) -> AdminStatsResponse:
+    return admin_service.collect_stats(stats_repo)
 
 
 @router.get("/feedback", response_model=Page[AdminFeedbackResponse])

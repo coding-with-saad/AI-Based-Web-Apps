@@ -10,7 +10,9 @@ import { PublicShell } from "./components/layout/PublicShell";
 import { AdminPage } from "./pages/AdminPage";
 import { ApplianceDetailPage } from "./pages/ApplianceDetailPage";
 import { AppliancesPage } from "./pages/AppliancesPage";
-import { LoginPage, RegisterPage } from "./pages/AuthPages";
+import { LoginPage, ForgotPasswordPage, RegisterPage } from "./pages/AuthPages";
+import { ConversationDetailPage } from "./pages/ConversationDetailPage";
+import { ConversationsPage } from "./pages/ConversationsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DiagnosesPage } from "./pages/DiagnosesPage";
 import { DiagnosisDetailPage } from "./pages/DiagnosisDetailPage";
@@ -44,6 +46,14 @@ export function AppRoutes() {
             </RequireGuest>
           }
         />
+        <Route
+          path="forgot-password"
+          element={
+            <RequireGuest>
+              <ForgotPasswordPage />
+            </RequireGuest>
+          }
+        />
       </Route>
 
       <Route
@@ -60,6 +70,8 @@ export function AppRoutes() {
         <Route path="diagnoses" element={<DiagnosesPage />} />
         <Route path="diagnoses/new" element={<NewDiagnosisPage />} />
         <Route path="diagnoses/:id" element={<DiagnosisDetailPage />} />
+        <Route path="conversations" element={<ConversationsPage />} />
+        <Route path="conversations/:id" element={<ConversationDetailPage />} />
         <Route path="maintenance" element={<MaintenancePage />} />
         <Route path="warranties" element={<WarrantiesPage />} />
         <Route path="warranties/:id" element={<WarrantyDetailPage />} />

@@ -28,6 +28,11 @@ dump/
 *.key
 *.p12
 *.pfx
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccount*.json
+# Generated migration reports may contain record identifiers.
+migration-report*.json
 
 # Logs / editors / OS
 *.log

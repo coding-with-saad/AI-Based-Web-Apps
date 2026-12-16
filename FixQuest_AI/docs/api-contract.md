@@ -260,6 +260,35 @@ Returns one diagnosis the caller owns, or `404` (also for invalid ids and
 cross-user access). Reopenable even after the appliance is soft-deleted, because
 the snapshot is stored on the diagnosis.
 
+### 6.3 AI troubleshooting conversations (owner-scoped, retention-capped)
+
+- `POST /api/conversations` — auth. Body: `title?` (≤120 chars), `category?`
+  (appliance enum). Creates a conversation. If the caller already has 10, the
+  oldest one is permanently deleted first (exactly one eviction on the 11th).
+  Returns `201` with the conversation detail (`messages: []`).
+- `GET /api/conversations` — auth. `page`, `page_size`. Newest first. Returns
+  `{ items, total, retention_limit, retention_notice }`.
+- `GET /api/conversations/{id}` — auth. Returns the conversation and its
+  messages, or `404` for invalid ids and cross-user access.
+- `POST /api/conversations/{id}/messages` — auth. Body:
+  `{ "role": "user"|"assistant", "content": "..." }` (content ≤4000 chars).
+  Returns `201` with the created message. Cross-user writes → `404`.
+- `POST /api/conversations/{id}/exchange` — auth. Body: `{ "content": "..." }`
+  (≤4000 chars). Runs the validated, safety-screened AI pipeline using the
+  conversation's category and a compact tail of prior messages as context.
+  Returns `201` with `{ user_message, assistant_message, diagnosis }`. The
+  assistant message carries the structured `ai_response`, `urgency`,
+  `safety_flags`, `ai_generated`, and a `diagnosis_id`; that saved diagnosis is
+  owner-scoped and accepts the normal feedback endpoint. If the provider is
+  unavailable, returns `503 AI_UNAVAILABLE` and saves nothing (no fabricated
+  answer). Hazardous input can return deterministic safety-only guidance
+  (`ai_generated: false`). Cross-user access → `404`.
+- `DELETE /api/conversations/{id}` — auth. Deletes one conversation the caller
+  owns; `204` on success, `404` otherwise.
+
+Retention applies only to conversations. Diagnoses, appliances, maintenance
+tasks, warranties, feedback, technicians, and audit logs are not capped.
+
 ## 7. Feedback
 
 ### `POST /api/diagnoses/{id}/feedback` — auth

@@ -131,7 +131,19 @@ browser; see `frontend/README.md`. Do not point E2E at production.
 | `SECRET_KEY` | Yes | **Yes** | At least 32 characters, not a placeholder. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Changing it invalidates all issued access tokens. |
 | `JWT_ALGORITHM` | No | No | Defaults to `HS256`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | No | Defaults to `60`. Short-lived access tokens; there is no refresh token. |
-| `MONGODB_URI` | Yes | **Yes** | Atlas connection string including the database user and password. URL-encode special characters in the password. |
+| `AUTH_MODE` | No | No | `legacy` (default), `dual`, or `firebase`. Phase 1 supports all three; application data remains in MongoDB. |
+| `FIREBASE_PROJECT_ID` | When `AUTH_MODE` is `dual`/`firebase` | No | Firebase project ID. |
+| `FIREBASE_CREDENTIALS_JSON` | When `AUTH_MODE` is `dual`/`firebase` | **Yes** | Service-account JSON in a secret manager/env var. Never commit it. |
+| `FIREBASE_CREDENTIALS_PATH` | Alternative | **Yes** | Absolute path to a service-account JSON file outside the repo. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Alternative | **Yes** | Standard ADC file path. |
+| `FIREBASE_AUTH_EMULATOR_HOST` | Development only | No | For example `127.0.0.1:9099`. Refused in production. |
+| `FIREBASE_CHECK_REVOKED` | No | No | Defaults to `false`; `true` adds a revocation check per request. |
+| `FIREBASE_ENABLE_LEGACY_LINKING` | No | No | Defaults to `true`; allows lazy Firebase linking during dual-mode legacy login. |
+| `DATA_BACKEND` | No | No | `mongodb` (default) or `firestore`. `firestore` requires Firebase project + credentials. |
+| `FIRESTORE_DATABASE` | No | No | Defaults to `(default)`. |
+| `FIRESTORE_EMULATOR_HOST` | Development only | No | For example `127.0.0.1:8080`. Refused in production. |
+| `FIRESTORE_CONVERSATION_LIMIT` | No | No | Defaults to `10`; per-account AI conversation cap. |
+| `MONGODB_URI` | Yes unless `DATA_BACKEND=firestore` | **Yes** | Atlas connection string including the database user and password. URL-encode special characters in the password. |
 | `DATABASE_NAME` | Yes | No | Use `fixquest_ai` for the app database. Production and development should use separate databases. |
 | `MONGODB_SERVER_SELECTION_TIMEOUT_MS` | No | No | Defaults to `5000`. |
 | `MONGODB_CONNECT_TIMEOUT_MS` | No | No | Defaults to `5000`. |
@@ -155,14 +167,40 @@ app creation):
   character `SECRET_KEY` refuses to start.
 - `ENVIRONMENT=production`/`prod` with a wildcard `*` CORS origin refuses to
   start.
+- `ENVIRONMENT=production`/`prod` with `AUTH_MODE=dual`/`firebase` requires a
+  Firebase project ID and credentials, and refuses `FIREBASE_AUTH_EMULATOR_HOST`.
+- `ENVIRONMENT=production`/`prod` with `DATA_BACKEND=firestore` requires
+  `FIREBASE_PROJECT_ID` and credentials, and refuses
+  `FIRESTORE_EMULATOR_HOST`.
 - Development/test may keep convenience defaults, but should still use real
   secrets wherever the environment is reachable by others.
+
+When `DATA_BACKEND=firestore`, deploy the restrictive rules and indexes from the
+repository root once per project:
+
+```bash
+firebase deploy --only firestore:rules,firestore:indexes
+```
+
+See `docs/firestore-data-model.md` for the layout, index list, and migration
+procedure. The rules deny all direct client access; FastAPI remains the only data
+gateway.
 
 ### 4.2 Frontend (Vercel dashboard)
 
 | Name | Required | Secret | Notes |
 | --- | --- | --- | --- |
 | `VITE_API_BASE_URL` | Yes | No | Public backend base URL including `/api`, for example `https://fixquest-api.onrender.com/api`. The client appends `/v1/...`. No trailing slash. Vite inlines this at **build time**, so redeploy after changing it. |
+| `VITE_AUTH_MODE` | No | No | `legacy` (default), `dual`, or `firebase`. Must match the backend auth mode for Firebase sessions. |
+| `VITE_FIREBASE_API_KEY` | When Firebase is enabled | No | Public Firebase Web API key. |
+| `VITE_FIREBASE_AUTH_DOMAIN` | When Firebase is enabled | No | Public Firebase Auth domain. |
+| `VITE_FIREBASE_PROJECT_ID` | When Firebase is enabled | No | Firebase project ID. |
+| `VITE_FIREBASE_APP_ID` | When Firebase is enabled | No | Public Firebase Web app ID. |
+| `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional | No | Public sender ID. |
+| `VITE_FIREBASE_AUTH_EMULATOR_URL` | Development only | No | For example `http://127.0.0.1:9099`. |
+
+Firebase Web values are public identifiers, not secrets. Service-account JSON,
+private keys, and the Admin SDK must stay on the backend.
 
 Do not put JWT secrets, Atlas URIs, AI keys, or any other server secret in
 `VITE_*` variables. The production bundle was scanned in Phase 22 and contained
@@ -433,9 +471,10 @@ Demo script for a reviewer:
 - Application-level distributed rate limiting is not implemented. Auth
   brute-force protection must be provided by the platform/proxy or a future
   shared-store limiter.
-- No refresh-token endpoint or server-side token revocation. The access token is
-  memory-only in the browser, so a page reload signs the user out; a captured
-  token remains valid until expiry.
+- No refresh-token endpoint or server-side token revocation for legacy JWTs.
+  Firebase mode restores its session after a reload via the Firebase SDK, but
+  legacy JWT sessions remain memory-only; a captured token remains valid until
+  expiry.
 - No file uploads. Warranty documents are metadata only.
 - No email, push, or SMS reminders; maintenance due indicators are in-app only.
 - AI diagnosis needs a configured provider key. Missing provider/timeout returns

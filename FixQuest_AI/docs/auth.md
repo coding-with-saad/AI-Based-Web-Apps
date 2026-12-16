@@ -105,3 +105,94 @@ protection is expected at the **deployment layer**:
 | Non-admin on admin route | 403 | `FORBIDDEN` |
 | Invalid registration payload / role injection | 422 | `VALIDATION_ERROR` |
 | Wrong current password | 400 | `VALIDATION_ERROR` |
+
+---
+
+## 8. Firebase Authentication (Phase 1, dual mode)
+
+Phase 1 adds Firebase Authentication alongside the existing email/password +
+Argon2id + JWT implementation. MongoDB still stores users and profiles; no
+application collection was migrated to Firestore.
+
+### Modes
+
+| `AUTH_MODE` | Behavior |
+| --- | --- |
+| `legacy` | Default. Only Argon2id + HS256 JWT. No Firebase SDK initialization. |
+| `dual` | Accepts Firebase ID tokens and legacy JWTs. New registrations create a Firebase user, a MongoDB profile, an Argon2 fallback hash, and an `auth_identities` mapping. Existing accounts are lazily linked on legacy login. |
+| `firebase` | Only Firebase ID tokens are accepted. `POST /auth/login` is disabled because Firebase owns password verification; the SPA signs in with the Firebase SDK. |
+
+### Identity mapping
+
+Firebase credentials live in Firebase Auth; application records still reference
+the stable legacy `users._id`. The bridge is:
+
+```text
+auth_identities/{firebase_uid}
+  user_id: ObjectId      # existing users._id
+  email: string
+  provider: "password"
+  linked_at: datetime
+  last_login_at: datetime
+```
+
+`get_current_user` verifies the ID token with the Admin SDK, looks up the
+mapping, reloads the user from MongoDB, and rejects missing/inactive users. Role
+and demo status always come from the database, never from token claims.
+
+### Token transport
+
+The frontend initializes Firebase Auth with `browserLocalPersistence` so the
+signed-in state is restored after a page reload (Phase 3). Only Firebase's own
+session state is persisted; the API ID token is copied into the in-memory
+`tokenStore` and refreshed by `onIdTokenChanged` before it expires. Requests send
+`Authorization: Bearer <id-token>`. The backend accepts either a verified
+Firebase ID token or, in legacy/dual mode, a legacy JWT. Legacy JWT sessions
+remain memory-only and end on reload.
+
+### Registration and login
+
+- `POST /auth/register` in `dual`/`firebase` creates the Firebase user first,
+  then the MongoDB profile and identity mapping. If either local write fails,
+  the Firebase user is deleted again.
+- `POST /auth/login` in `dual` authenticates the existing Argon2 hash, lazily
+  creates/links the Firebase user, and returns both a legacy access token and a
+  short-lived Firebase custom token. The SPA exchanges the custom token for an
+  ID token.
+- `POST /auth/login` in `firebase` returns `400`; use the Firebase client.
+- `POST /auth/logout` is a stateless `204`. Authoritative sign-out happens in the
+  Firebase client.
+- Password reset is a Firebase client action (`sendPasswordResetEmail`) exposed
+  at `/forgot-password`.
+- Password change reauthenticates with the current password in the Firebase
+  client, then updates the password. In dual mode the legacy Argon2 hash is kept
+  in sync through `PATCH /auth/me`.
+
+### Demo accounts
+
+Demo accounts are ordinary Firebase email/password users with
+`users.is_demo = true` and `role = "user"`. `require_admin` rejects demo users
+even if their stored role is tampered with, and admin promotion of demo accounts
+is blocked. The UI shows a "Demo account" badge.
+
+### Required configuration
+
+Backend (server-only secrets):
+
+- `FIREBASE_PROJECT_ID`
+- `FIREBASE_CREDENTIALS_JSON` or `FIREBASE_CREDENTIALS_PATH` or
+  `GOOGLE_APPLICATION_CREDENTIALS`
+- `FIREBASE_AUTH_EMULATOR_HOST` (development only)
+- `AUTH_MODE` (`legacy` default, `dual`, `firebase`)
+
+Frontend (public values only):
+
+- `VITE_AUTH_MODE`
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID` (optional)
+- `VITE_FIREBASE_AUTH_EMULATOR_URL` (development only)
+
+Never place a service-account JSON or private key in any `VITE_*` variable.

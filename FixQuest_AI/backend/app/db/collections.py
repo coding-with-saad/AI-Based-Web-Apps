@@ -1,6 +1,7 @@
 """Collection name constants (single source of truth)."""
 
 USERS = "users"
+AUTH_IDENTITIES = "auth_identities"
 APPLIANCES = "appliances"
 DIAGNOSES = "diagnoses"
 MAINTENANCE_TASKS = "maintenance_tasks"
@@ -8,9 +9,12 @@ WARRANTIES = "warranties"
 TECHNICIANS = "technicians"
 FEEDBACK = "feedback"
 AUDIT_LOGS = "audit_logs"
+CONVERSATIONS = "conversations"
+UNIQUE_KEYS = "unique_keys"
 
 ALL_COLLECTIONS: tuple[str, ...] = (
     USERS,
+    AUTH_IDENTITIES,
     APPLIANCES,
     DIAGNOSES,
     MAINTENANCE_TASKS,
@@ -18,4 +22,6 @@ ALL_COLLECTIONS: tuple[str, ...] = (
     TECHNICIANS,
     FEEDBACK,
     AUDIT_LOGS,
+    CONVERSATIONS,
+    UNIQUE_KEYS,
 )

@@ -48,6 +48,9 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+    # Additive: lets the frontend establish a Firebase session after a
+    # successful legacy (Argon2) login during the dual-auth transition.
+    firebase_custom_token: str | None = None
 
 
 class UserResponse(BaseModel):
@@ -58,6 +61,7 @@ class UserResponse(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    is_demo: bool = False
     created_at: UTCDateTime
     updated_at: UTCDateTime
 

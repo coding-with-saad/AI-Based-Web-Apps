@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   CalendarCheck2,
   LayoutDashboard,
+  MessagesSquare,
   Shield,
   ShieldCheck,
   Stethoscope,
@@ -46,6 +47,12 @@ export const navGroups: NavGroup[] = [
         to: "/app/diagnoses",
         icon: Stethoscope,
         description: "AI-assisted troubleshooting history.",
+      },
+      {
+        label: "Conversations",
+        to: "/app/conversations",
+        icon: MessagesSquare,
+        description: "AI troubleshooting sessions (latest 10 kept).",
       },
       {
         label: "Maintenance",
@@ -95,6 +102,7 @@ export const navGroups: NavGroup[] = [
 export const pageTitles: Array<{ match: string; title: string }> = [
   { match: "/app/appliances", title: "Appliances" },
   { match: "/app/diagnoses", title: "Diagnoses" },
+  { match: "/app/conversations", title: "Conversations" },
   { match: "/app/maintenance", title: "Maintenance" },
   { match: "/app/warranties", title: "Warranties" },
   { match: "/app/technicians", title: "Technicians" },

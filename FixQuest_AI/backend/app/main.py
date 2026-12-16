@@ -9,6 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.core.config import assert_secure_production_settings, get_settings
+from app.core.firebase import (
+    close_firebase,
+    initialize_firebase_if_configured,
+)
+from app.core.firestore import close_firestore
 from app.core.handlers import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
@@ -18,6 +23,7 @@ from app.routes import (
     admin,
     appliances,
     auth,
+    conversations,
     diagnoses,
     health,
     maintenance,
@@ -30,9 +36,16 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Manage the MongoDB lifecycle without failing startup when absent."""
+    """Manage the database lifecycle without failing startup when absent."""
     settings = get_settings()
-    if settings.mongodb_uri:
+    use_firestore = settings.firestore_enabled
+    use_firebase = (
+        settings.auth_mode.strip().lower() != "legacy" or use_firestore
+    )
+
+    if use_firestore:
+        logger.info("DATA_BACKEND=firestore; MongoDB startup checks skipped")
+    elif settings.mongodb_uri:
         try:
             db_client.get_client().admin.command("ping")
             summary = ensure_indexes(db_client.get_database())
@@ -42,10 +55,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     else:
         logger.info("MONGODB_URI not configured; database features disabled")
 
+    if use_firebase:
+        initialized = initialize_firebase_if_configured()
+        if not initialized:
+            logger.warning(
+                "Firebase is enabled but not ready; readiness will report degraded"
+            )
+
     try:
         yield
     finally:
-        db_client.close_client()
+        if not use_firestore:
+            db_client.close_client()
+        if use_firebase:
+            close_firestore()
+            close_firebase()
 
 
 def create_app() -> FastAPI:
@@ -74,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix=settings.api_v1_prefix)
     app.include_router(appliances.router, prefix=settings.api_v1_prefix)
     app.include_router(diagnoses.router, prefix=settings.api_v1_prefix)
+    app.include_router(conversations.router, prefix=settings.api_v1_prefix)
     app.include_router(maintenance.router, prefix=settings.api_v1_prefix)
     app.include_router(warranties.router, prefix=settings.api_v1_prefix)
     app.include_router(technicians.public_router, prefix=settings.api_v1_prefix)
@@ -84,6 +109,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/api")
     app.include_router(appliances.router, prefix="/api")
     app.include_router(diagnoses.router, prefix="/api")
+    app.include_router(conversations.router, prefix="/api")
     app.include_router(maintenance.router, prefix="/api")
     app.include_router(warranties.router, prefix="/api")
     app.include_router(technicians.public_router, prefix="/api")

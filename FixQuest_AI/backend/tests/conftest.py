@@ -12,3 +12,14 @@ os.environ["AI_PROVIDER"] = "test-provider"
 os.environ["AI_API_KEY"] = ""
 os.environ["FRONTEND_URL"] = "http://localhost:5173"
 os.environ["LOG_LEVEL"] = "WARNING"
+# Never let a developer .env enable Firebase for the legacy test suite.
+os.environ["AUTH_MODE"] = "legacy"
+os.environ["FIREBASE_PROJECT_ID"] = ""
+os.environ["FIREBASE_CREDENTIALS_JSON"] = ""
+os.environ["FIREBASE_CREDENTIALS_PATH"] = ""
+os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = ""
+os.environ["FIREBASE_AUTH_EMULATOR_HOST"] = ""
+# The Phase 1/API-contract suite exercises the legacy MongoDB backend. Firestore
+# repositories have their own dedicated suite with an in-memory fake backend.
+os.environ["DATA_BACKEND"] = "mongodb"
+os.environ["FIRESTORE_EMULATOR_HOST"] = ""
