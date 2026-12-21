@@ -1,0 +1,8 @@
+body {
+  background-color: #f5f7fb;
+  color: #1f2937;
+}
+
+#root {
+  min-height: 100vh;
+}
