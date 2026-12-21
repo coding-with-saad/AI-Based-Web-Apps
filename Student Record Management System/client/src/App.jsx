@@ -1,22 +1,29 @@
-import { Route, Routes } from 'react-router-dom';
-import AppNavbar from './components/AppNavbar.jsx';
-import Home from './pages/Home.jsx';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import DashboardLayout from './layouts/DashboardLayout.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import AddStudent from './pages/AddStudent.jsx';
+import ViewStudents from './pages/ViewStudents.jsx';
+import EditStudent from './pages/EditStudent.jsx';
+import StudentDetails from './pages/StudentDetails.jsx';
 import NotFound from './pages/NotFound.jsx';
 
+/**
+ * Application routes. Every page is rendered inside DashboardLayout, which
+ * provides the sidebar, top navigation and the <Outlet /> content area.
+ */
 function App() {
   return (
-    <div className="d-flex flex-column min-vh-100">
-      <AppNavbar />
-      <main className="flex-grow-1">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </main>
-      <footer className="bg-dark text-white-50 text-center py-3 small">
-        Student Record Management System &mdash; Web Technology Lab Assignment 2
-      </footer>
-    </div>
+    <Routes>
+      <Route element={<DashboardLayout />}>
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/students" element={<ViewStudents />} />
+        <Route path="/students/add" element={<AddStudent />} />
+        <Route path="/students/:id" element={<StudentDetails />} />
+        <Route path="/students/:id/edit" element={<EditStudent />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
   );
 }
 
