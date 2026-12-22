@@ -1,12 +1,15 @@
 import api from './api.js';
 
 /**
- * Axios helpers for the backend endpoints defined in
+ * Central place for every HTTP request to the Student API defined in
  * server/routes/studentRoutes.js. Field names match the Mongoose Student schema.
  *
- * Part 2 scope: these functions are ready for Part 3, where the shared student
- * state and pages will call them. They are intentionally not called yet, so the
- * UI never shows fake data or fake success messages.
+ * Each function returns the `data` part of the JSON response:
+ * - fetchStudents / fetchStudentById / searchStudents -> student(s) from MongoDB
+ * - createStudent / updateStudent / deleteStudent -> the affected student record
+ *
+ * Failures are Axios errors; pages turn them into friendly messages with
+ * getApiError() from services/api.js.
  */
 const STUDENTS_PATH = '/students';
 
@@ -20,6 +23,11 @@ export async function fetchStudentById(id) {
   return response.data.data;
 }
 
+/**
+ * GET /api/students/search?name=...&rollNumber=...
+ * At least one parameter is required by the backend; both are matched as
+ * case-insensitive partial text.
+ */
 export async function searchStudents({ name, rollNumber } = {}) {
   const params = {};
   if (name) params.name = name;

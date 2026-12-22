@@ -17,6 +17,10 @@ export const SECTIONS = ['A', 'B', 'C', 'D'];
 
 export const STUDENTS_PER_PAGE = 8;
 
+// How long the search box waits after the last keystroke before asking the
+// backend for matching students.
+export const SEARCH_DEBOUNCE_MS = 350;
+
 // Empty values for the Add Student form. Field names match the backend schema.
 export const EMPTY_STUDENT_FORM = {
   studentName: '',

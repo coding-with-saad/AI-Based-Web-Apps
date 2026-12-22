@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Alert, Button, Col, Form, Row } from 'react-bootstrap';
+import { useRef, useState } from 'react';
+import { Button, Col, Form, Row } from 'react-bootstrap';
 import FormField from './FormField.jsx';
+import NoticeAlert from './NoticeAlert.jsx';
 import { DEPARTMENTS, EMPTY_STUDENT_FORM, SECTIONS, SEMESTERS } from '../utils/constants.js';
 import {
   normalizeStudentValues,
@@ -114,7 +115,9 @@ function buildOptions(fieldName, currentValue) {
  * - mode: "add" or "edit"
  * - initialValues: form values to start with (existing student when editing)
  * - submitLabel: text of the primary button
- * - onSubmit: called with cleaned values after validation passes
+ * - onSubmit: async function called with cleaned values after validation passes.
+ *   It can return { fieldErrors: { rollNumber: "..." } } to show errors reported
+ *   by the server under the matching fields.
  * - onCancel: closes the edit form (Cancel button)
  * - onReset: clears any parent notice when the form is reset
  * - notice: optional { variant, message } shown above the fields
@@ -133,6 +136,9 @@ function StudentForm({
   const [touched, setTouched] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
+  // Ref guard prevents a second submit before React re-renders the disabled button.
+  const submitLockRef = useRef(false);
+
   const isDirty = Object.keys(EMPTY_STUDENT_FORM).some(
     (field) => values[field] !== initialValues[field]
   );
@@ -141,8 +147,9 @@ function StudentForm({
     const { name, value } = event.target;
     setValues((previous) => ({ ...previous, [name]: value }));
 
-    // After a field has been touched once, re-validate it as the user types.
-    if (touched[name]) {
+    // After a field has been touched once (or has an error, including one
+    // reported by the server), re-validate it as the user types.
+    if (touched[name] || errors[name]) {
       setErrors((previous) => ({ ...previous, [name]: validateField(name, value) }));
     }
   };
@@ -159,6 +166,7 @@ function StudentForm({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (submitLockRef.current) return;
 
     const nextErrors = validateStudentForm(values);
     setErrors(nextErrors);
@@ -173,10 +181,23 @@ function StudentForm({
       return;
     }
 
+    submitLockRef.current = true;
+    setSubmitting(true);
+
     try {
-      setSubmitting(true);
-      await onSubmit(normalizeStudentValues(values));
+      const result = await onSubmit(normalizeStudentValues(values));
+      const serverFieldErrors = result && result.fieldErrors ? result.fieldErrors : null;
+
+      if (serverFieldErrors && Object.keys(serverFieldErrors).length > 0) {
+        setErrors(serverFieldErrors);
+        focusField(Object.keys(serverFieldErrors)[0]);
+      }
+    } catch (submitError) {
+      // onSubmit handlers catch API errors and show them through `notice`.
+      // This is only a safety net so the form never stays stuck in "submitting".
+      console.error('Student form submission failed:', submitError);
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -191,12 +212,7 @@ function StudentForm({
 
   return (
     <Form noValidate onSubmit={handleSubmit} className="student-form">
-      {notice && (
-        <Alert variant={notice.variant || 'info'} className="form-notice">
-          <i className="bi bi-info-circle-fill form-notice-icon" aria-hidden="true" />
-          <span>{notice.message}</span>
-        </Alert>
-      )}
+      <NoticeAlert notice={notice} className="form-notice" />
 
       <p className="form-required-note">
         Fields marked with <span className="required-mark">*</span> are required. The form applies

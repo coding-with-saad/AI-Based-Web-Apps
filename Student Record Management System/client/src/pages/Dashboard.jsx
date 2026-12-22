@@ -20,7 +20,7 @@ import { getInitials } from '../utils/formatters.js';
  * same calculations produce the real statistics.
  */
 function Dashboard() {
-  const { students, loading, error } = useStudents();
+  const { students, loading, error, refreshStudents } = useStudents();
 
   const summary = useMemo(() => {
     const departmentCounts = new Map();
@@ -76,7 +76,7 @@ function Dashboard() {
       {loading && <LoadingState label="Loading dashboard..." />}
 
       {!loading && error && (
-        <ErrorState title="Dashboard unavailable" message={error} />
+        <ErrorState title="Dashboard unavailable" message={error} onRetry={refreshStudents} />
       )}
 
       {!loading && !error && (

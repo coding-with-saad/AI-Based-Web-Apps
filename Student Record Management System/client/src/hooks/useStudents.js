@@ -3,7 +3,7 @@ import { StudentsContext } from '../context/studentsContext.js';
 
 /**
  * Custom hook that gives components access to the shared student state:
- * { students, loading, error }.
+ * { students, loading, error, refreshStudents, addStudent, searchStudents, ... }.
  */
 export function useStudents() {
   const context = useContext(StudentsContext);

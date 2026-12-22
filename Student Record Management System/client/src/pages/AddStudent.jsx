@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useStudents } from '../hooks/useStudents.js';
+import { getApiError } from '../services/api.js';
 import PageHeader from '../components/PageHeader.jsx';
 import SectionCard from '../components/SectionCard.jsx';
 import StudentForm from '../components/StudentForm.jsx';
@@ -6,20 +9,44 @@ import StudentForm from '../components/StudentForm.jsx';
 /**
  * Add Student page.
  *
- * Part 2 scope: the complete controlled form with client-side validation is
- * implemented. Saving the record through POST /api/students is intentionally
- * deferred to Part 3, so a valid submit shows an honest informational notice
- * instead of a fake success message.
+ * The form validates the eight fields on the client, then saves the record
+ * with POST /api/students (Express + MongoDB). On success the new student is
+ * added to the shared list (dashboard and View Students update immediately)
+ * and the form is cleared for the next entry. Server-side validation errors
+ * (for example a duplicate roll number rejected by MongoDB's unique index) are
+ * shown next to the matching field.
  */
 function AddStudent() {
-  const [notice, setNotice] = useState(null);
+  const { addStudent } = useStudents();
 
-  const handleSubmit = () => {
-    setNotice({
-      variant: 'info',
-      message:
-        'All fields are valid. Saving to the database is not connected yet — the POST /api/students request will be wired up in Part 3. No student record was saved.',
-    });
+  const [notice, setNotice] = useState(null);
+  const [formKey, setFormKey] = useState(0);
+
+  const handleSubmit = async (values) => {
+    try {
+      const created = await addStudent(values);
+
+      setNotice({
+        variant: 'success',
+        message: (
+          <>
+            Student <strong>{created.studentName}</strong> ({created.rollNumber}) was added
+            successfully and saved to the database.{' '}
+            <Link to="/students" className="alert-link">
+              View students
+            </Link>
+          </>
+        ),
+      });
+
+      // Remount the form with empty values so the next student can be entered.
+      setFormKey((previous) => previous + 1);
+      return undefined;
+    } catch (error) {
+      const apiError = getApiError(error);
+      setNotice({ variant: 'danger', message: apiError.message });
+      return apiError.fieldErrors ? { fieldErrors: apiError.fieldErrors } : undefined;
+    }
   };
 
   const handleReset = () => setNotice(null);
@@ -41,6 +68,7 @@ function AddStudent() {
             subtitle="Enter the student's personal and academic information."
           >
             <StudentForm
+              key={formKey}
               mode="add"
               submitLabel="Add Student"
               onSubmit={handleSubmit}
