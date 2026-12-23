@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Button } from 'react-bootstrap';
-import { useStudents } from '../hooks/useStudents.js';
+import { getApiError, isStudentNotFoundError } from '../services/api.js';
+import { fetchStudentById } from '../services/studentService.js';
 import PageHeader from '../components/PageHeader.jsx';
 import SectionCard from '../components/SectionCard.jsx';
 import LoadingState from '../components/LoadingState.jsx';
@@ -26,32 +27,69 @@ function DetailItem({ icon, label, value, fullWidth = false, mono = false }) {
 
 /**
  * Student Details page.
- * Shows the complete record (all eight fields) for the id in the URL, with a
- * button back to the student list and an Edit shortcut. Missing or invalid ids
- * show a friendly "Student not found" state.
+ *
+ * Fetches the complete record (all eight fields) from the backend with
+ * GET /api/students/:id, so direct links and page refreshes work. Invalid ids
+ * and missing records show a friendly "Student not found" state; network or
+ * server problems show an error with a retry button.
  */
 function StudentDetails() {
   const { id } = useParams();
-  const { students, loading, error } = useStudents();
 
-  const student = useMemo(
-    () => students.find((item) => item._id === id),
-    [students, id]
-  );
+  // `id` is stored with the result so that navigating to a different student
+  // shows the loading state until that student's response arrives.
+  const [loadState, setLoadState] = useState({
+    id: null,
+    status: 'loading',
+    student: null,
+    error: null,
+  });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let ignore = false;
+
+    fetchStudentById(id)
+      .then((student) => {
+        if (!ignore) setLoadState({ id, status: 'ready', student, error: null });
+      })
+      .catch((error) => {
+        if (ignore) return;
+        const apiError = getApiError(error);
+        if (isStudentNotFoundError(apiError)) {
+          setLoadState({ id, status: 'notfound', student: null, error: null });
+        } else {
+          setLoadState({ id, status: 'error', student: null, error: apiError.message });
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [id, attempt]);
+
+  const current =
+    loadState.id === id ? loadState : { id, status: 'loading', student: null, error: null };
+  const { status, student, error } = current;
+
+  const handleRetry = () => {
+    setLoadState({ id: null, status: 'loading', student: null, error: null });
+    setAttempt((previous) => previous + 1);
+  };
 
   return (
     <div className="page">
       <PageHeader
         title="Student Details"
         subtitle={
-          student
+          status === 'ready' && student
             ? 'Complete information for this student record.'
             : 'Full information for a single student record.'
         }
         backTo="/students"
         backLabel="Back to View Students"
         actions={
-          student ? (
+          status === 'ready' && student ? (
             <Button
               as={Link}
               to={`/students/${student._id}/edit`}
@@ -65,13 +103,15 @@ function StudentDetails() {
         }
       />
 
-      {loading && <LoadingState label="Loading student details..." />}
+      {status === 'loading' && <LoadingState label="Loading student details..." />}
 
-      {!loading && error && <ErrorState title="Unable to load student" message={error} />}
+      {status === 'error' && (
+        <ErrorState title="Unable to load student" message={error} onRetry={handleRetry} />
+      )}
 
-      {!loading && !error && !student && <StudentNotFound id={id} />}
+      {status === 'notfound' && <StudentNotFound id={id} />}
 
-      {!loading && !error && student && (
+      {status === 'ready' && student && (
         <div className="row g-4">
           <div className="col-12 col-lg-4">
             <div className="section-card profile-card h-100">

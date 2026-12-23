@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useStudents } from '../hooks/useStudents.js';
+import { getApiError, isStudentNotFoundError } from '../services/api.js';
+import { fetchStudentById } from '../services/studentService.js';
 import PageHeader from '../components/PageHeader.jsx';
 import SectionCard from '../components/SectionCard.jsx';
 import StudentForm from '../components/StudentForm.jsx';
@@ -10,31 +12,113 @@ import StudentNotFound from '../components/StudentNotFound.jsx';
 import { studentToFormValues } from '../utils/validators.js';
 
 /**
+ * Edit form for one student. Kept separate so that a successful save can
+ * remount the form with the values returned by the server (for example the
+ * upper-cased roll number) while showing the success alert.
+ */
+function EditStudentForm({ student, onCancel }) {
+  const { updateStudent } = useStudents();
+
+  const [record, setRecord] = useState(student);
+  const [formVersion, setFormVersion] = useState(0);
+  const [notice, setNotice] = useState(null);
+
+  const handleSubmit = async (values) => {
+    try {
+      const updated = await updateStudent(student._id, values);
+
+      // Show the saved values from the server in the form.
+      setRecord(updated);
+      setFormVersion((previous) => previous + 1);
+      setNotice({
+        variant: 'success',
+        message: (
+          <>
+            Student <strong>{updated.studentName}</strong> ({updated.rollNumber}) was updated
+            successfully.{' '}
+            <Link to={`/students/${updated._id}`} className="alert-link">
+              View details
+            </Link>
+            {' · '}
+            <Link to="/students" className="alert-link">
+              View students
+            </Link>
+          </>
+        ),
+      });
+      return undefined;
+    } catch (error) {
+      const apiError = getApiError(error);
+      setNotice({ variant: 'danger', message: apiError.message });
+      return apiError.fieldErrors ? { fieldErrors: apiError.fieldErrors } : undefined;
+    }
+  };
+
+  return (
+    <StudentForm
+      key={`${record._id}-${formVersion}`}
+      mode="edit"
+      initialValues={studentToFormValues(record)}
+      submitLabel="Update Student"
+      onSubmit={handleSubmit}
+      onCancel={onCancel}
+      notice={notice}
+    />
+  );
+}
+
+/**
  * Update Student page.
  *
- * The selected student is looked up in the shared student state by the id in
- * the URL. When found, the form is pre-filled with the existing values. When
- * the id is invalid or the record is missing, a friendly "Student not found"
- * state is shown. Saving changes (PUT /api/students/:id) is wired up in Part 3.
+ * The student is loaded from the backend with GET /api/students/:id using the
+ * id in the URL, so direct links and page refreshes also work. The form is
+ * pre-filled with the real record and saving calls PUT /api/students/:id.
+ * Invalid ids and missing records show a friendly "Student not found" state;
+ * network/server problems show an error with a retry button.
  */
 function EditStudent() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { students, loading, error } = useStudents();
 
-  const [notice, setNotice] = useState(null);
+  // `id` is stored with the result so that navigating to a different student
+  // shows the loading state until that student's response arrives.
+  const [loadState, setLoadState] = useState({
+    id: null,
+    status: 'loading',
+    student: null,
+    error: null,
+  });
+  const [attempt, setAttempt] = useState(0);
 
-  const student = useMemo(
-    () => students.find((item) => item._id === id),
-    [students, id]
-  );
+  useEffect(() => {
+    let ignore = false;
 
-  const handleUpdate = () => {
-    setNotice({
-      variant: 'info',
-      message:
-        'All fields are valid. Updating the record is not connected yet — the PUT /api/students/:id request will be wired up in Part 3. No changes were saved.',
-    });
+    fetchStudentById(id)
+      .then((student) => {
+        if (!ignore) setLoadState({ id, status: 'ready', student, error: null });
+      })
+      .catch((error) => {
+        if (ignore) return;
+        const apiError = getApiError(error);
+        if (isStudentNotFoundError(apiError)) {
+          setLoadState({ id, status: 'notfound', student: null, error: null });
+        } else {
+          setLoadState({ id, status: 'error', student: null, error: apiError.message });
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [id, attempt]);
+
+  const current =
+    loadState.id === id ? loadState : { id, status: 'loading', student: null, error: null };
+  const { status, student, error } = current;
+
+  const handleRetry = () => {
+    setLoadState({ id: null, status: 'loading', student: null, error: null });
+    setAttempt((previous) => previous + 1);
   };
 
   return (
@@ -42,7 +126,7 @@ function EditStudent() {
       <PageHeader
         title="Update Student"
         subtitle={
-          student
+          status === 'ready' && student
             ? `Editing the record of ${student.studentName} (${student.rollNumber}).`
             : "Edit the selected student's information."
         }
@@ -50,13 +134,15 @@ function EditStudent() {
         backLabel="Back to View Students"
       />
 
-      {loading && <LoadingState label="Loading student information..." />}
+      {status === 'loading' && <LoadingState label="Loading student information..." />}
 
-      {!loading && error && <ErrorState title="Unable to load student" message={error} />}
+      {status === 'error' && (
+        <ErrorState title="Unable to load student" message={error} onRetry={handleRetry} />
+      )}
 
-      {!loading && !error && !student && <StudentNotFound id={id} />}
+      {status === 'notfound' && <StudentNotFound id={id} />}
 
-      {!loading && !error && student && (
+      {status === 'ready' && student && (
         <div className="row justify-content-center">
           <div className="col-12 col-xl-10">
             <SectionCard
@@ -64,14 +150,10 @@ function EditStudent() {
               icon="bi-pencil-square"
               subtitle="Change the fields you want to update, then select Update Student."
             >
-              <StudentForm
+              <EditStudentForm
                 key={student._id}
-                mode="edit"
-                initialValues={studentToFormValues(student)}
-                submitLabel="Update Student"
-                onSubmit={handleUpdate}
+                student={student}
                 onCancel={() => navigate('/students')}
-                notice={notice}
               />
             </SectionCard>
           </div>

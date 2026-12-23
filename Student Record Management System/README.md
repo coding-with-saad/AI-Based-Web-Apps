@@ -2,7 +2,7 @@
 
 A full-stack university lab assignment built with **React.js + Vite**, **Bootstrap**, **JavaScript (ES6+)**, **Node.js**, **Express.js**, **MongoDB**, and **Mongoose**.
 
-> **Scope:** **Part 1** (project foundation, database model, REST API) and **Part 2** (complete React admin dashboard UI) are delivered. Connecting the React pages to the live API is Part 3 and has **not** been started — Part 2 is UI only and never shows fake data or fake success messages.
+> **Scope:** **Part 1** (project foundation, database model, REST API), **Part 2** (complete React admin dashboard UI) and **Part 3** (frontend ↔ backend integration) are delivered. The React frontend now reads and writes real student records in MongoDB through the Express API — there are no fake records, hardcoded statistics or fake success messages.
 
 ---
 
@@ -19,18 +19,29 @@ A full-stack university lab assignment built with **React.js + Vite**, **Bootstr
 - Integration tests (`node:test`) that run against a real MongoDB test database.
 - Seed script with sample students for manual testing.
 
-### Part 2 — React frontend (UI only)
+### Part 2 — React frontend
 
 - **Admin dashboard layout**: navy sidebar (Dashboard, Add Student, View Students), top bar with app name/logo, page title, current date and admin profile, content area and footer. Responsive off-canvas sidebar on tablet/mobile.
 - **Dashboard** (`/dashboard`): stat cards (Total Students, Departments, Semesters), Recent Student Records, Department Overview and Semester Overview — every number is calculated from the shared student state, with proper empty states when there is no data.
-- **Add Student** (`/students/add`): controlled form with all 8 fields, validation on blur/change/submit mirroring the backend rules, inline error messages, Reset and an honest notice that saving is not connected yet.
-- **View Students** (`/students`): search by name/roll number/email, department and semester filters, Clear filters, result count, pagination (8 per page), loading/error/empty states, "no matching students" state, desktop table (8 columns with View/Edit/Delete actions) and a card list on smaller screens, plus a delete confirmation dialog. Deleting is not connected yet and says so honestly.
-- **Update Student** (`/students/:id/edit`): pre-filled form for an existing student, validation, Cancel and Update with an honest "not saved" notice; graceful "Student not found" state for missing/invalid ids.
+- **Add Student** (`/students/add`): controlled form with all 8 fields, validation on blur/change/submit mirroring the backend rules, inline error messages, Reset and Add Student buttons.
+- **View Students** (`/students`): backend search by name or roll number, department and semester filters, Clear filters, result count, pagination (8 per page), loading/error/empty states, "no matching students" state, desktop table (8 columns with View/Edit/Delete actions) and a card list on smaller screens, plus a delete confirmation dialog.
+- **Update Student** (`/students/:id/edit`): pre-filled form for an existing student, validation, Cancel and Update Student buttons; graceful "Student not found" state for missing/invalid ids.
 - **Student Details** (`/students/:id`): profile card and all 8 fields (plus created/updated timestamps when available), Edit shortcut and back navigation; graceful "Student not found" state.
 - **Not Found** page for unknown routes, rendered inside the dashboard layout.
 - Consistent navy/white/blue theme, Inter typography, rounded cards, subtle hover effects, accessible labels/ARIA attributes and reduced-motion support.
 
-> **Important (Part 2 data layer):** the shared student state (`StudentsProvider`) is intentionally **empty** in Part 2. No fake records, no fake statistics and no fake success messages are used. Pages are already written against the shared state (`students`, `loading`, `error`), and `client/src/services/studentService.js` contains the Axios calls for all six endpoints — ready to be wired up in Part 3.
+### Part 3 — Frontend ↔ backend integration
+
+- **Shared API state**: `StudentsProvider` loads real records with `GET /api/students` on startup (loading/error/empty states) and exposes CRUD actions used by every page, so the dashboard, table and details always show the same live data.
+- **Add Student**: `POST /api/students` saves the record in MongoDB; a success alert names the saved student and links to the list; the form resets for the next entry; duplicate roll numbers (409) and server validation errors are shown next to the matching field.
+- **Backend search**: typing in the View Students search box calls `GET /api/students/search?name=...&rollNumber=...` (debounced, with a spinner in the search box, stale-response protection and a retry button on failure). Department/semester filters and pagination are then applied to those results.
+- **Update Student**: loads the student from `GET /api/students/:id` (works on direct URLs and refresh), pre-fills the form, saves with `PUT /api/students/:id`, shows a success alert, refreshes the form with server-normalized values and updates the list and dashboard immediately.
+- **Delete Student**: confirmation dialog → `DELETE /api/students/:id`. The row is removed from the table, search results and dashboard **only after** the backend confirms; the dialog shows a "Deleting..." state and prevents double requests; failures show an error notice and keep the record (a 404 refreshes the list from the server).
+- **Student Details**: fetches the full record from the backend by id with loading, error + retry, and "Student not found" states for invalid ids (400) and missing records (404).
+- **Validation & errors**: client-side rules mirror the backend schema; backend 400/409/404/503/network errors are converted into readable messages (`services/api.js`), and duplicate roll numbers are highlighted on the roll-number field.
+- **UX**: submit/confirm buttons are disabled while requests are running (double-submit guarded), success alerts are dismissible, and every page keeps the responsive layout from Part 2.
+
+> **Data source:** there are no fake records, hardcoded statistics or simulated success messages. `students` in `StudentsProvider` only ever contains documents returned by the Express API from MongoDB; when the API is unreachable the pages show an error state with a retry button.
 
 ---
 
@@ -48,6 +59,7 @@ Student Record Management System/
 │   │   │   ├── ErrorState.jsx           # Reusable error block with retry button
 │   │   │   ├── FormField.jsx            # Reusable labelled input/select/textarea + error
 │   │   │   ├── LoadingState.jsx         # Reusable spinner block
+│   │   │   ├── NoticeAlert.jsx          # Dismissible success / error / info alert
 │   │   │   ├── PageHeader.jsx           # Page title, subtitle, back link, actions
 │   │   │   ├── Pagination.jsx           # Result count + page buttons
 │   │   │   ├── SectionCard.jsx          # Rounded card with header/icon
@@ -60,10 +72,10 @@ Student Record Management System/
 │   │   │   └── Topbar.jsx               # App name, page title, date, admin profile
 │   │   ├── context/
 │   │   │   ├── studentsContext.js       # React context object
-│   │   │   └── StudentsProvider.jsx     # Shared student state (empty in Part 2)
+│   │   │   └── StudentsProvider.jsx     # Loads students from the API + CRUD/search actions
 │   │   ├── hooks/
 │   │   │   ├── usePagination.js         # Client-side pagination helper
-│   │   │   └── useStudents.js           # Reads the shared student state
+│   │   │   └── useStudents.js           # Reads the shared student state + actions
 │   │   ├── layouts/
 │   │   │   └── DashboardLayout.jsx      # Sidebar + topbar + <Outlet /> + footer
 │   │   ├── pages/
@@ -74,8 +86,8 @@ Student Record Management System/
 │   │   │   ├── StudentDetails.jsx       # /students/:id
 │   │   │   └── ViewStudents.jsx         # /students
 │   │   ├── services/
-│   │   │   ├── api.js                   # Axios instance (API base URL)
-│   │   │   └── studentService.js        # API helpers for Part 3 (not called yet)
+│   │   │   ├── api.js                   # Axios instance (API base URL) + API error helpers
+│   │   │   └── studentService.js        # Axios calls for all six student endpoints
 │   │   ├── utils/
 │   │   │   ├── constants.js             # Departments, semesters, sections, page size
 │   │   │   ├── formatters.js            # Date/time and initials formatting
@@ -267,7 +279,7 @@ Open <http://localhost:5173> to open the admin dashboard (the root URL redirects
 
 ---
 
-## 7. Frontend (Part 2): routes, behaviour and data layer
+## 7. Frontend: routes, behaviour and API integration
 
 ### Routes
 
@@ -303,18 +315,36 @@ A field is validated when it loses focus, again while typing once it has been to
 ### How each state is shown
 
 - **Loading / error / empty**: every page reads `students`, `loading` and `error` from `useStudents()`. Loading shows a spinner block, error shows an error block with a retry button, and empty shows a friendly message.
-- **No students yet vs no matches**: View Students distinguishes between an empty store ("No students yet" + Add Student) and filters that match nothing ("No matching students" + Clear filters).
-- **Missing student**: `/students/:id` and `/students/:id/edit` show a "Student not found" card for an unknown or invalid id, with links back to the list and to Add Student.
+- **No students yet vs no matches**: View Students distinguishes between an empty database ("No students yet" + Add Student) and searches/filters that match nothing ("No matching students" + Clear filters).
+- **Search states**: while the backend search runs, the search box shows a small spinner and the list shows "Searching for …". A failed search shows a "Search failed" panel with a retry button instead of stale results.
+- **Missing student**: `/students/:id` and `/students/:id/edit` fetch the record from `GET /api/students/:id` and show a "Student not found" card for an invalid id (400) or a missing record (404), with links back to the list and to Add Student. Other failures show an error block with a retry button.
 - **Responsive list**: at 1400px and wider the students are shown in a fixed-layout table with all eight columns (Actions always visible). Below 1400px the same records are shown as compact cards. Filters and pagination work identically in both layouts.
 
-### What is intentionally not connected yet (Part 3)
+### How the frontend talks to the backend
 
-The backend API is complete, but Part 2 is **UI only**:
+All HTTP calls live in `client/src/services/`:
 
-- `StudentsProvider` starts with `students = []`, `loading = false`, `error = null`. It does not call the API and contains no sample records.
-- A valid Add or Update submit shows an informational notice that saving is not connected yet and that nothing was saved.
-- Confirming a delete shows a similar notice and removes nothing.
-- `client/src/services/studentService.js` already defines `fetchStudents`, `fetchStudentById`, `searchStudents`, `createStudent`, `updateStudent` and `deleteStudent` using the existing Axios instance (`services/api.js`, base URL `VITE_API_BASE_URL` or `http://localhost:5000/api`). These functions are ready to be wired into `StudentsProvider` and the pages in Part 3.
+| File | Responsibility |
+| --- | --- |
+| `services/api.js` | Axios instance with base URL `VITE_API_BASE_URL` (default `http://localhost:5000/api`), 10s timeout, and helpers `getApiError(error)` / `isStudentNotFoundError(apiError)` that turn Axios/API errors into `{ status, message, fieldErrors }`. |
+| `services/studentService.js` | `fetchStudents`, `fetchStudentById`, `searchStudents`, `createStudent`, `updateStudent`, `deleteStudent` — one function per backend endpoint, returning `response.data.data`. |
+
+| Page | Backend calls |
+| --- | --- |
+| App startup / Dashboard | `GET /api/students` (in `StudentsProvider`); dashboard stats are derived from the loaded records |
+| View Students | `GET /api/students/search?name=…&rollNumber=…` (debounced 350 ms while typing, both parameters sent in parallel and merged by `_id`), `DELETE /api/students/:id` on confirmed delete |
+| Add Student | `POST /api/students` |
+| Student Details | `GET /api/students/:id` |
+| Update Student | `GET /api/students/:id`, then `PUT /api/students/:id` |
+
+Behaviour details:
+
+- **Single source of truth**: `StudentsProvider` keeps the loaded records and exposes `refreshStudents`, `addStudent`, `updateStudent`, `deleteStudent` and `searchStudents`. Every successful mutation updates the shared list with the document returned by the server, so Dashboard, View Students and Details refresh immediately without a page reload.
+- **Loading flags**: the provider starts with `loading = true` and shows the loading state until the first `GET /api/students` finishes. A request counter in the provider ignores slower, older responses so stale data can never overwrite newer data.
+- **Error messages**: `getApiError` reads the backend's `{ message, errors }`, turns field validation errors into per-field messages (shown under the matching input), converts the 409 duplicate-roll response into "A student with this roll number already exists…" and the MongoDB-index message into "This roll number is already in use…", and gives friendly text for network failures, timeouts, 404, 503 and 5xx responses.
+- **Double-submit protection**: `StudentForm` disables its buttons and shows a spinner ("Saving…") while `onSubmit` is running and uses a ref lock so a second click cannot send a second request. `ConfirmDialog` does the same for deletes ("Deleting…") and cannot be closed while the request is in flight.
+- **Delete safety**: the row is removed from the table, search results and dashboard only after `DELETE /api/students/:id` succeeds. If the request fails, the record stays visible and an error alert explains why; if the backend reports 404 (already deleted elsewhere), the list is reloaded from the server to drop the stale row.
+- **No fake data**: a failed request never leaves old/fake data in place; the pages show the error state with a retry button.
 
 ---
 
@@ -504,7 +534,23 @@ npm test
 - 13 integration tests cover: create, trimming/normalization, duplicate roll number (409) + unique index check, validation errors, malformed JSON, list all, get by id / invalid id (400) / missing (404), update + validation + duplicate roll number on update, delete + 404, search by name, search by roll number, combined search, invalid search queries, regex escaping, and unknown routes.
 - Requires MongoDB to be available. If no connection string is configured, the tests fail with a clear configuration error.
 
-A manual end-to-end verification of all six endpoints against the running server (`http://localhost:5000`) is also performed with real HTTP requests; see the final report for results.
+### Frontend checks
+
+```bash
+cd client
+npm run lint     # oxlint
+npm run build    # production build in client/dist/
+```
+
+An end-to-end browser verification of the integrated app (real Express API + MongoDB) is performed with a headless browser: listing, add, search by name and roll number, details, update, delete, duplicate roll number, invalid email/missing fields, dashboard updates after each CRUD operation, API failure/retry states and responsive checks — see the final report for results.
+
+### Manual end-to-end checklist
+
+1. Start MongoDB, then `cd server && npm start` (port 5000) and `cd client && npm run dev` (port 5173).
+2. Open <http://localhost:5173> — Dashboard should show real totals from your database.
+3. Add a student (try a duplicate roll number and an invalid email as well).
+4. View Students: search by name and by roll number, use department/semester filters, open Details, edit the record, then delete it and confirm the dialog.
+5. Check the Dashboard after each change — totals, department/semester overviews and recent records update from the real data.
 
 ---
 
@@ -512,9 +558,9 @@ A manual end-to-end verification of all six endpoints against the running server
 
 **Part 1 (done):** foundation, backend, database model, six API endpoints, integration tests and seed script.
 
-**Part 2 (done — this deliverable):** the complete React frontend UI — dashboard layout, Dashboard, Add Student, View Students (search, department/semester filters, pagination, loading/empty/error states, View/Edit/Delete actions), Update Student, Student Details and Not Found pages, reusable components, client-side validation and responsive navy/white styling. The UI runs on an intentionally empty shared state and does not show fake records or fake success messages.
+**Part 2 (done):** the complete React frontend UI — dashboard layout, Dashboard, Add Student, View Students (search, department/semester filters, pagination, loading/empty/error states, View/Edit/Delete actions), Update Student, Student Details and Not Found pages, reusable components, client-side validation and responsive navy/white styling.
 
-**Part 3 (not started):** connect the React pages to the Express API through `studentService.js` — load students into `StudentsProvider`, create/update/delete for real, show server-side errors (for example duplicate roll number) and success messages.
+**Part 3 (done):** the React frontend is connected to the Express API and MongoDB — `StudentsProvider` loads real records with `GET /api/students`, Add/Update/Delete call `POST`/`PUT`/`DELETE /api/students`, search uses `GET /api/students/search`, Details/Update fetch by id, server-side errors (including duplicate roll number) are shown on the matching fields, success/error alerts reflect real outcomes, the dashboard stays in sync after every CRUD operation, and loading/error/retry states cover network and API failures.
 
 ---
 
@@ -525,5 +571,7 @@ A manual end-to-end verification of all six endpoints against the running server
 | `Failed to connect to MongoDB: ... ECONNREFUSED` | Start the MongoDB service or fix `MONGODB_URI`. See section 5. |
 | `MONGODB_URI is not configured` | Copy `server/.env.example` to `server/.env` and set a real connection string. |
 | `Port 5000 is already in use` | Stop the other process or change `PORT` in `server/.env` (and `VITE_API_BASE_URL` in `client/.env` if you change the port). |
-| Add/Update shows "not connected yet" notice, View Students shows "No students yet" | Expected in Part 2: the UI is complete but the API is wired up in Part 3. See section 7. |
+| Pages show "Cannot reach the backend server…" or "Unable to load students" | Start the backend (`cd server && npm start`) on port 5000 and check `VITE_API_BASE_URL` in `client/.env` (defaults to `http://localhost:5000/api`). Use the **Try again** button after the API is back. |
+| Pages load but show "No students yet" | The API is reachable but the database is empty. Add a student in the UI or run `cd server && npm run seed`. |
+| "A student with this roll number already exists" | Roll numbers are unique (enforced by the MongoDB unique index). Use a different roll number. |
 | Atlas: `bad auth` or timeout | Verify database user credentials and Network Access IP allowlist in Atlas. |

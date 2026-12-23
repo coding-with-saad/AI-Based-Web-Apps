@@ -4,7 +4,8 @@ import EmptyState from './EmptyState.jsx';
 
 /**
  * Graceful "missing student" state for the Details and Update pages.
- * Shown when the id in the URL does not match any loaded student record.
+ * Shown when the id in the URL is invalid or the backend reports that no
+ * student record exists for it (removed record or wrong link).
  */
 function StudentNotFound({ id }) {
   return (

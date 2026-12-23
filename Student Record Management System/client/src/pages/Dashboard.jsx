@@ -15,9 +15,10 @@ import { getInitials } from '../utils/formatters.js';
  * Dashboard page.
  *
  * Every number on this page is calculated from the shared student state
- * (useStudents). Nothing is hardcoded: when the store is empty the empty
- * states are shown, and once Part 3 loads real records from the backend the
- * same calculations produce the real statistics.
+ * (useStudents), which is loaded from MongoDB through the backend API. Nothing
+ * is hardcoded: when the store is empty the empty states are shown, and after
+ * every add, update or delete the same calculations produce the updated
+ * statistics.
  */
 function Dashboard() {
   const { students, loading, error, refreshStudents } = useStudents();

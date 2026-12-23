@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from 'react-bootstrap';
 import { useStudents } from '../hooks/useStudents.js';
@@ -29,16 +29,26 @@ const INITIAL_SEARCH_STATE = { term: '', results: [], loading: false, error: nul
  *
  * Loading, error, "no students yet", "searching", "search failed" and
  * "no matching students" states are all handled.
+ *
+ * Deleting asks for confirmation, sends DELETE /api/students/:id and removes
+ * the row only after the backend confirms it. A record is never removed from
+ * the screen if the request fails.
  */
 function ViewStudents() {
-  const { students, loading, error, refreshStudents, searchStudents } = useStudents();
+  const { students, loading, error, refreshStudents, deleteStudent, searchStudents } =
+    useStudents();
   const navigate = useNavigate();
 
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [searchState, setSearchState] = useState(INITIAL_SEARCH_STATE);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const [studentToDelete, setStudentToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState(null);
+
+  // Ref guard prevents a second DELETE request before React re-renders the
+  // disabled button in the confirmation dialog.
+  const deleteLockRef = useRef(false);
 
   const searchTerm = filters.search.trim();
 
@@ -109,24 +119,76 @@ function ViewStudents() {
 
   const handleFilterChange = (name, value) => {
     setFilters((previous) => ({ ...previous, [name]: value }));
+    if (name === 'search' && !value.trim()) {
+      // Forget old search results so the same term is fetched fresh next time.
+      setSearchState(INITIAL_SEARCH_STATE);
+    }
     resetPage();
   };
 
   const handleClearFilters = () => {
     setFilters(INITIAL_FILTERS);
+    setSearchState(INITIAL_SEARCH_STATE);
     resetPage();
   };
 
   const handleRetrySearch = () => setSearchAttempt((previous) => previous + 1);
 
-  const handleConfirmDelete = () => {
-    if (!studentToDelete) return;
+  const handleConfirmDelete = async () => {
+    if (!studentToDelete || deleteLockRef.current) return;
 
-    setNotice({
-      variant: 'info',
-      message: `Deleting ${studentToDelete.studentName} (${studentToDelete.rollNumber}) is not connected yet — the DELETE /api/students/:id request will be wired up in the next step. No record was deleted.`,
-    });
-    setStudentToDelete(null);
+    const target = studentToDelete;
+    deleteLockRef.current = true;
+    setDeleting(true);
+    setNotice(null);
+
+    try {
+      await deleteStudent(target._id);
+
+      // The backend confirmed the delete: update the local search results too
+      // so the deleted student disappears from an active search immediately.
+      setSearchState((previous) => ({
+        ...previous,
+        results: previous.results.filter((item) => item._id !== target._id),
+      }));
+      setStudentToDelete(null);
+      setNotice({
+        variant: 'success',
+        message: (
+          <>
+            Student <strong>{target.studentName}</strong> ({target.rollNumber}) was deleted
+            successfully and removed from the database.
+          </>
+        ),
+      });
+    } catch (deleteError) {
+      const apiError = getApiError(deleteError);
+      const alreadyGone = apiError.status === 404;
+      setStudentToDelete(null);
+      setNotice({
+        variant: 'danger',
+        message: (
+          <>
+            Could not delete <strong>{target.studentName}</strong> ({target.rollNumber}).{' '}
+            {apiError.message}{' '}
+            {alreadyGone
+              ? 'The list has been refreshed to show the latest records.'
+              : 'The record was not removed.'}
+          </>
+        ),
+      });
+
+      // 404 means the record is already gone from the database, so reload the
+      // list to remove the stale row. For other failures the row stays visible.
+      if (alreadyGone) refreshStudents();
+    } finally {
+      deleteLockRef.current = false;
+      setDeleting(false);
+    }
+  };
+
+  const handleCancelDelete = () => {
+    if (!deleting) setStudentToDelete(null);
   };
 
   const addStudentButton = (
@@ -269,8 +331,10 @@ function ViewStudents() {
         confirmLabel="Delete Student"
         cancelLabel="Cancel"
         confirmIcon="bi-trash3"
+        processing={deleting}
+        processingLabel="Deleting..."
         onConfirm={handleConfirmDelete}
-        onCancel={() => setStudentToDelete(null)}
+        onCancel={handleCancelDelete}
         message={
           studentToDelete ? (
             <>

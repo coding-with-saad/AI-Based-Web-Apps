@@ -3,8 +3,10 @@ import { StudentsContext } from './studentsContext.js';
 import { getApiError } from '../services/api.js';
 import {
   createStudent as createStudentRequest,
+  deleteStudent as deleteStudentRequest,
   fetchStudents,
   searchStudents as searchStudentsRequest,
+  updateStudent as updateStudentRequest,
 } from '../services/studentService.js';
 
 /** Newest records first, matching GET /api/students (createdAt descending). */
@@ -24,10 +26,13 @@ function sortByNewest(students) {
  * Shared actions:
  * - refreshStudents(): reload the list from GET /api/students
  * - addStudent(values): create a record with POST /api/students
+ * - updateStudent(id, values): save changes with PUT /api/students/:id
+ * - deleteStudent(id): remove a record with DELETE /api/students/:id
  * - searchStudents(term): search by name or roll number on the backend
  *
  * There are no fake or hardcoded records: `students` only ever contains
- * documents returned by the API.
+ * documents returned by the API. Every mutation updates the shared list only
+ * after the backend confirms it, so the dashboard and table stay in sync.
  */
 export function StudentsProvider({ children }) {
   const [students, setStudents] = useState([]);
@@ -108,6 +113,47 @@ export function StudentsProvider({ children }) {
   }, []);
 
   /**
+   * PUT /api/students/:id - saves the changes in MongoDB and replaces the
+   * matching record in the shared list with the student returned by the server.
+   * Errors are re-thrown so the form can show field-level messages (for example
+   * a roll number that already belongs to another student).
+   */
+  const updateStudent = useCallback(async (id, payload) => {
+    const updated = await updateStudentRequest(id, payload);
+
+    // Ignore any list request that started before this update.
+    requestIdRef.current += 1;
+    setStudents((previous) => {
+      const exists = previous.some((item) => item._id === updated._id);
+      const next = exists
+        ? previous.map((item) => (item._id === updated._id ? updated : item))
+        : [updated, ...previous];
+      return sortByNewest(next);
+    });
+    setError(null);
+    setLoading(false);
+
+    return updated;
+  }, []);
+
+  /**
+   * DELETE /api/students/:id - removes the record from MongoDB first and only
+   * then removes it from the shared list. If the request fails, the record
+   * stays visible and the error is re-thrown so the page can report it.
+   */
+  const deleteStudent = useCallback(async (id) => {
+    const deleted = await deleteStudentRequest(id);
+
+    // Ignore any list request that started before this deletion.
+    requestIdRef.current += 1;
+    setStudents((previous) => previous.filter((item) => item._id !== id));
+    setError(null);
+    setLoading(false);
+
+    return deleted;
+  }, []);
+
+  /**
    * Search students in MongoDB through GET /api/students/search. The endpoint
    * matches either a name or a roll number, so both queries run in parallel and
    * their results are merged and de-duplicated (case-insensitive partial match).
@@ -134,8 +180,17 @@ export function StudentsProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ students, loading, error, refreshStudents, addStudent, searchStudents }),
-    [students, loading, error, refreshStudents, addStudent, searchStudents]
+    () => ({
+      students,
+      loading,
+      error,
+      refreshStudents,
+      addStudent,
+      updateStudent,
+      deleteStudent,
+      searchStudents,
+    }),
+    [students, loading, error, refreshStudents, addStudent, updateStudent, deleteStudent, searchStudents]
   );
 
   return <StudentsContext.Provider value={value}>{children}</StudentsContext.Provider>;
