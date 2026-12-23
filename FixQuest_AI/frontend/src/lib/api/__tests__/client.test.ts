@@ -125,6 +125,18 @@ describe("centralized API client", () => {
     });
   });
 
+  it("rejects a successful but non-JSON response instead of returning text", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response("<html>proxy</html>", { status: 200 })),
+    );
+
+    await expect(api.get("/v1/health")).rejects.toMatchObject({
+      code: "INVALID_RESPONSE",
+      status: 200,
+    });
+  });
+
   it("uses a safe fallback for non-JSON error responses", async () => {
     vi.stubGlobal(
       "fetch",

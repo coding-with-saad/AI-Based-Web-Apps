@@ -61,7 +61,7 @@ function stubRoutes(overrides: {
 }
 
 async function signIn(user = userEvent.setup()) {
-  await user.type(screen.getByLabelText(/email/i), "member@example.com");
+  await user.type(await screen.findByLabelText(/email/i), "member@example.com");
   await user.type(screen.getByLabelText(/^password/i), "secret123");
   await user.click(screen.getByRole("button", { name: /^sign in$/i }));
 }
@@ -72,7 +72,7 @@ describe("login", () => {
     const user = userEvent.setup();
     renderApp("/login");
 
-    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+    await user.click(await screen.findByRole("button", { name: /^sign in$/i }));
 
     expect(await screen.findByText("Enter your email address.")).toBeInTheDocument();
     expect(screen.getByText("Enter your password.")).toBeInTheDocument();
@@ -117,7 +117,7 @@ describe("login", () => {
     const user = userEvent.setup();
     renderApp("/login");
 
-    const password = screen.getByLabelText(/^password/i);
+    const password = await screen.findByLabelText(/^password/i);
     expect(password).toHaveAttribute("type", "password");
 
     await user.click(screen.getByRole("button", { name: /show password/i }));
@@ -134,7 +134,7 @@ describe("registration", () => {
     const user = userEvent.setup();
     renderApp("/register");
 
-    await user.type(screen.getByLabelText(/full name/i), "Morgan Member");
+    await user.type(await screen.findByLabelText(/full name/i), "Morgan Member");
     await user.type(screen.getByLabelText(/^email/i), "member@example.com");
     await user.type(screen.getByLabelText(/^password/i), "secret123");
     await user.type(screen.getByLabelText(/confirm password/i), "different123");
@@ -149,7 +149,7 @@ describe("registration", () => {
     const user = userEvent.setup();
     renderApp("/register");
 
-    await user.type(screen.getByLabelText(/full name/i), "Morgan Member");
+    await user.type(await screen.findByLabelText(/full name/i), "Morgan Member");
     await user.type(screen.getByLabelText(/^email/i), "member@example.com");
     await user.type(screen.getByLabelText(/^password/i), "secret123");
     await user.type(screen.getByLabelText(/confirm password/i), "secret123");

@@ -23,3 +23,6 @@ os.environ["FIREBASE_AUTH_EMULATOR_HOST"] = ""
 # repositories have their own dedicated suite with an in-memory fake backend.
 os.environ["DATA_BACKEND"] = "mongodb"
 os.environ["FIRESTORE_EMULATOR_HOST"] = ""
+# The shared suite makes hundreds of auth calls from one test client address.
+# Rate limiting has dedicated isolated tests with their own app instance.
+os.environ["RATE_LIMIT_ENABLED"] = "false"

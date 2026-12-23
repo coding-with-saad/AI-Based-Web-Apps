@@ -138,7 +138,8 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "is_active", "order": "ASCENDING" },
-        { "fieldPath": "name", "order": "ASCENDING" }
+        { "fieldPath": "name", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "ASCENDING" }
       ]
     },
     {
@@ -146,7 +147,8 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "service_categories", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "name", "order": "ASCENDING" }
+        { "fieldPath": "name", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "ASCENDING" }
       ]
     },
     {
@@ -155,7 +157,8 @@
       "fields": [
         { "fieldPath": "is_active", "order": "ASCENDING" },
         { "fieldPath": "service_categories", "arrayConfig": "CONTAINS" },
-        { "fieldPath": "name", "order": "ASCENDING" }
+        { "fieldPath": "name", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "ASCENDING" }
       ]
     },
     {

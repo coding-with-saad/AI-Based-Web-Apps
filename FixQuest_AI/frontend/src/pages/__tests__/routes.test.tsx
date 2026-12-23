@@ -58,17 +58,17 @@ function stubCurrentUser(user = memberUser) {
 }
 
 describe("route guards", () => {
-  it("renders the public landing page without authentication", () => {
+  it("renders the public landing page without authentication", async () => {
     renderApp("/");
     expect(
-      screen.getByRole("heading", { level: 1, name: /calmer way to care/i }),
+      await screen.findByRole("heading", { level: 1, name: /calmer way to care/i }),
     ).toBeInTheDocument();
   });
 
-  it("redirects anonymous visitors from protected routes to login", () => {
+  it("redirects anonymous visitors from protected routes to login", async () => {
     renderApp("/app");
     expect(
-      screen.getByRole("heading", { name: "Welcome back" }),
+      await screen.findByRole("heading", { name: "Welcome back" }),
     ).toBeInTheDocument();
   });
 
@@ -111,10 +111,10 @@ describe("route guards", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders the not-found page for unknown routes", () => {
+  it("renders the not-found page for unknown routes", async () => {
     renderApp("/missing-page");
     expect(
-      screen.getByRole("heading", { level: 1, name: /wandered off/i }),
+      await screen.findByRole("heading", { level: 1, name: /wandered off/i }),
     ).toBeInTheDocument();
   });
 });

@@ -17,6 +17,8 @@ from app.core.firestore import close_firestore
 from app.core.handlers import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.rate_limit import RateLimitMiddleware
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db import client as db_client
 from app.db.indexes import ensure_indexes
 from app.routes import (
@@ -80,8 +82,18 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title=settings.app_name, version=__version__, lifespan=lifespan)
 
-    # Added first => inner. CORS is added last => outermost so error responses
-    # still carry CORS headers.
+    # Added first => inner. CORS sits outside rate limiting so 429 responses
+    # still carry CORS headers; security headers are outermost so every
+    # response (including preflight and errors) gets them.
+    app.add_middleware(
+        RateLimitMiddleware,
+        enabled=settings.rate_limit_enabled,
+        window_seconds=settings.rate_limit_window_seconds,
+        default_limit=settings.rate_limit_requests,
+        auth_limit=settings.rate_limit_auth_requests,
+        ai_limit=settings.rate_limit_ai_requests,
+        trust_forwarded_for=settings.trust_proxy_headers,
+    )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -90,6 +102,11 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
+    if settings.security_headers_enabled:
+        app.add_middleware(
+            SecurityHeadersMiddleware,
+            hsts=settings.environment.strip().lower() in {"production", "prod"},
+        )
 
     register_exception_handlers(app)
 

@@ -6,6 +6,10 @@ FixQuest AI is a full-stack web application designed to help users manage househ
 
 > **Important:** FixQuest AI provides informational guidance only. It does not replace a qualified technician, a manufacturer's service manual, or professional inspection. Users should not attempt electrical, gas, refrigerant, or other hazardous repairs based solely on AI-generated suggestions.
 
+> **Project status (Phase 5):** Implemented and verified locally (backend 257 tests, frontend 97 tests, typecheck and production build passing). The target architecture is Firebase Authentication + Cloud Firestore behind FastAPI; MongoDB and legacy JWT remain as reversible defaults until the production cutover. **No deployment, commit, or production data migration has been performed.**
+>
+> Handover documentation: [Project completion](docs/PROJECT_COMPLETION_REPORT.md) · [Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Environment setup](docs/ENVIRONMENT_SETUP_GUIDE.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md) · [Final test report](docs/FINAL_TEST_REPORT.md) · [Known issues](docs/KNOWN_ISSUES.md) · [User guide](docs/USER_GUIDE.md) · [Admin guide](docs/ADMIN_GUIDE.md) · [Demo guide](docs/DEMO_GUIDE.md) · [Migration tracker](docs/firebase-migration.md).
+
 ## 1. Project Goals
 
 - Help users record and manage household appliances.
@@ -57,13 +61,13 @@ The application will be designed so additional categories can be introduced late
 | Styling          | Tailwind CSS                              |
 | Language         | TypeScript                                |
 | Routing          | React Router                              |
-| HTTP Client      | Axios or Fetch API                        |
+| HTTP Client      | Fetch API (typed client)                  |
 | Backend          | Python + FastAPI                          |
-| Database         | MongoDB Atlas                             |
-| MongoDB Driver   | PyMongo                                   |
+| Database         | Cloud Firestore (MongoDB rollback path)   |
+| Data Access      | Firebase Admin SDK (PyMongo for rollback)  |
 | Validation       | Pydantic                                  |
-| Authentication   | JWT + secure password hashing             |
-| AI               | External AI API (provider to be selected) |
+| Authentication   | Firebase Authentication (legacy JWT rollback) |
+| AI               | OpenAI-compatible provider, server-side   |
 | API Testing      | Postman                                   |
 | Version Control  | Git + GitHub                              |
 | Frontend Hosting | Vercel                                    |
@@ -72,20 +76,17 @@ The application will be designed so additional categories can be introduced late
 ## 5. High-Level Architecture
 
 ```text
-Browser
-   |
-   v
-React + Vite Frontend (Vercel)
-   |
-   | HTTPS REST API
-   v
-Python FastAPI Backend (Render)
-   |                     |
-   v                     v
-MongoDB Atlas        External AI API
+Browser (React + Vite on Vercel)
+   |  Firebase ID token              HTTPS REST API
+   v                                      v
+Firebase Authentication  <----  Python FastAPI Backend (Render)
+                                      |            |
+                                      v            v
+                              Cloud Firestore   External AI API
+                              (Admin SDK)       (server-side key)
 ```
 
-The frontend must never call the AI provider using a secret API key. All AI requests will go through the backend. API credentials and database connection strings will be stored as backend environment variables.
+The frontend never calls Firestore or the AI provider directly. FastAPI is the only data gateway and enforces authorization; `firestore.rules` denies direct client access. API credentials, the service-account JSON, and database connection strings live only in backend environment variables.
 
 ## 6. AI Diagnosis Workflow
 
@@ -144,9 +145,11 @@ The structure may be adjusted as implementation progresses.
 Install the following tools:
 
 - Node.js (LTS version recommended)
-- Python 3
+- Python 3.13
 - Git
-- MongoDB Atlas account, or a local MongoDB instance
+- Optional: Firebase project (target architecture: Authentication + Firestore)
+- Optional: MongoDB Atlas/local MongoDB (rollback backend)
+- Optional: AI provider key (live AI answers)
 - VS Code (recommended)
 
 ### Clone the repository
@@ -195,20 +198,14 @@ The API documentation will normally be available at:
 
 ## 9. Environment Variables
 
-Create `backend/.env` locally:
+Copy the templates and fill in local values:
 
-```env
-APP_NAME=FixQuest AI
-ENVIRONMENT=development
-SECRET_KEY=replace_with_a_long_random_secret
-MONGODB_URI=your_mongodb_connection_string
-DATABASE_NAME=fixquest_ai
-AI_API_KEY=your_ai_provider_api_key
-AI_MODEL=your_selected_model
-FRONTEND_URL=http://localhost:5173
+```powershell
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env
 ```
 
-These are planned configuration names. The implementation may add or rename variables as the selected AI provider and deployment setup are finalized.
+`backend/.env.example` and `frontend/.env.example` are the authoritative, current variable lists (auth mode, Firebase values, data backend, rate limits, AI provider, CORS). See `docs/ENVIRONMENT_SETUP_GUIDE.md` for what each variable does.
 
 **Security rules:**
 

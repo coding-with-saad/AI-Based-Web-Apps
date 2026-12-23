@@ -12,7 +12,7 @@ import { useToast } from "../components/ui/Toast";
 import { ApiError } from "../lib/api/client";
 import { useAuth } from "../lib/auth/AuthContext";
 import { firebaseSendPasswordReset } from "../lib/auth/firebaseAuth";
-import { isFirebaseAuthEnabled } from "../lib/firebase/config";
+import { getAuthMode, getFirebaseConfigError, isFirebaseAuthEnabled } from "../lib/firebase/config";
 import {
   apiFieldErrors,
   hasErrors,
@@ -88,6 +88,8 @@ export function LoginPage() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const configError = getFirebaseConfigError();
+  const firebaseEnabled = isFirebaseAuthEnabled();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -132,6 +134,11 @@ export function LoginPage() {
       }
     >
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+        {configError ? (
+          <Alert variant="danger" title="Sign-in is not configured">
+            {configError}
+          </Alert>
+        ) : null}
         {formError ? (
           <Alert variant="danger" title="Sign-in failed">
             {formError}
@@ -178,7 +185,7 @@ export function LoginPage() {
         <Button type="submit" className="w-full" loading={submitting}>
           {submitting ? "Signing in…" : "Sign in"}
         </Button>
-        {isFirebaseAuthEnabled() ? (
+        {firebaseEnabled ? (
           <div className="text-right">
             <Link
               to="/forgot-password"
@@ -189,8 +196,11 @@ export function LoginPage() {
           </div>
         ) : null}
         <p className="text-xs leading-5 text-muted">
-          For security, this session is kept in memory and ends when the page is
-          reloaded or you sign out.
+          {firebaseEnabled
+            ? getAuthMode() === "dual"
+              ? "Firebase sign-ins are remembered on this device across page reloads until you sign out; legacy fallback sessions end when the page is reloaded. API access tokens are held in memory only."
+              : "Firebase keeps you signed in on this device across page reloads until you sign out. API access tokens are held in memory only."
+            : "For security, this session is kept in memory and ends when the page is reloaded or you sign out."}
         </p>
       </form>
 
@@ -217,6 +227,7 @@ export function RegisterPage() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const configError = getFirebaseConfigError();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -276,6 +287,11 @@ export function RegisterPage() {
       }
     >
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+        {configError ? (
+          <Alert variant="danger" title="Registration is not configured">
+            {configError}
+          </Alert>
+        ) : null}
         {formError ? (
           <Alert variant="danger" title="Registration issue">
             {formError}
@@ -399,6 +415,7 @@ export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const enabled = isFirebaseAuthEnabled();
+  const configError = getFirebaseConfigError();
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -418,7 +435,8 @@ export function ForgotPasswordPage() {
 
     if (!enabled) {
       setFormError(
-        "Password reset is available once Firebase Authentication is configured.",
+        configError ??
+          "Password reset is available once Firebase Authentication is configured.",
       );
       return;
     }
@@ -458,6 +476,11 @@ export function ForgotPasswordPage() {
       }
     >
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
+        {configError ? (
+          <Alert variant="danger" title="Password reset is not configured">
+            {configError}
+          </Alert>
+        ) : null}
         {formError ? (
           <Alert variant="danger" title="Reset email failed">
             {formError}

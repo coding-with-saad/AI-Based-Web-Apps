@@ -137,6 +137,16 @@ async function request<T>(
       try {
         parsed = JSON.parse(text);
       } catch {
+        if (response.ok) {
+          // A successful API call must return JSON. Treating an HTML error
+          // page or proxy message as data would hide a real failure.
+          throw new ApiError({
+            status: response.status,
+            code: "INVALID_RESPONSE",
+            message:
+              "The FixQuest AI service returned an unexpected response. Please try again.",
+          });
+        }
         parsed = text;
       }
     }

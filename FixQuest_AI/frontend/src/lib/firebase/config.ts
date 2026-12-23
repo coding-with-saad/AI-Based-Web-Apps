@@ -50,9 +50,36 @@ export function getFirebaseWebConfig(): FirebaseWebConfig {
 }
 
 export function isFirebaseConfigured(): boolean {
+  return getMissingFirebaseWebConfig().length === 0;
+}
+
+/** Names of missing public Firebase web variables (never values). */
+export function getMissingFirebaseWebConfig(): string[] {
   const config = getFirebaseWebConfig();
-  return Boolean(
-    config.apiKey && config.authDomain && config.projectId && config.appId,
+  const missing: string[] = [];
+  if (!config.apiKey) missing.push("VITE_FIREBASE_API_KEY");
+  if (!config.authDomain) missing.push("VITE_FIREBASE_AUTH_DOMAIN");
+  if (!config.projectId) missing.push("VITE_FIREBASE_PROJECT_ID");
+  if (!config.appId) missing.push("VITE_FIREBASE_APP_ID");
+  return missing;
+}
+
+/**
+ * Clear, non-secret configuration error for a Firebase auth mode with missing
+ * public web values. Returns null in legacy mode or when configuration is complete.
+ */
+export function getFirebaseConfigError(): string | null {
+  const mode = getAuthMode();
+  if (mode === "legacy") {
+    return null;
+  }
+  const missing = getMissingFirebaseWebConfig();
+  if (missing.length === 0) {
+    return null;
+  }
+  return (
+    `Firebase Authentication (VITE_AUTH_MODE=${mode}) is not fully configured. ` +
+    `Set ${missing.join(", ")} and rebuild the frontend.`
   );
 }
 
@@ -74,9 +101,10 @@ function firebaseApp(): FirebaseApp {
     return cachedApp;
   }
   const config = getFirebaseWebConfig();
-  if (!config.apiKey || !config.authDomain || !config.projectId || !config.appId) {
+  const missing = getMissingFirebaseWebConfig();
+  if (missing.length > 0) {
     throw new Error(
-      "Firebase is enabled but its web configuration is incomplete. Set the VITE_FIREBASE_* values.",
+      `Firebase web configuration is incomplete. Set ${missing.join(", ")} and rebuild the frontend.`,
     );
   }
   cachedApp = getApps().length ? getApp() : initializeApp(config);

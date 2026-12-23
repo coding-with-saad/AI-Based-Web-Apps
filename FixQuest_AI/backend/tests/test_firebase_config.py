@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
+
 import pytest
 import firebase_admin
 
@@ -106,3 +110,130 @@ def test_emulator_initialization_uses_project_id(monkeypatch) -> None:
     finally:
         firebase_admin.delete_app(app)
         reset_firebase_auth_service()
+
+
+def test_legacy_auth_with_firestore_backend_initializes_firebase(monkeypatch) -> None:
+    calls: list[str] = []
+
+    class FakeFirebaseService:
+        @property
+        def app(self) -> object:
+            calls.append("app")
+            return object()
+
+    monkeypatch.setattr(
+        "app.core.firebase.get_settings",
+        lambda: Settings(
+            auth_mode="legacy",
+            data_backend="firestore",
+            firebase_project_id="demo-project",
+            firebase_credentials_json='{"project_id": "demo-project"}',
+        ),
+    )
+    monkeypatch.setattr(
+        "app.core.firebase.get_firebase_auth_service",
+        lambda: FakeFirebaseService(),
+    )
+
+    assert initialize_firebase_if_configured() is True
+    assert calls == ["app"]
+
+
+def test_legacy_auth_with_firestore_backend_warns_when_unconfigured(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.core.firebase.get_settings",
+        lambda: Settings(auth_mode="legacy", data_backend="firestore"),
+    )
+    assert initialize_firebase_if_configured() is False
+
+
+def test_firestore_emulator_alone_does_not_initialize_auth_without_credentials(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "")
+    monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "")
+    service = FirebaseAuthService(
+        Settings(
+            firebase_project_id="demo-project",
+            firestore_emulator_host="127.0.0.1:8080",
+        )
+    )
+    with pytest.raises(FirebaseConfigError, match="credentials"):
+        _ = service.app
+
+
+def test_both_emulators_initialize_without_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099")
+    monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
+    service = FirebaseAuthService(
+        Settings(
+            firebase_project_id="demo-project",
+            firebase_auth_emulator_host="127.0.0.1:9099",
+            firestore_emulator_host="127.0.0.1:8080",
+        )
+    )
+    app = service.app
+    try:
+        assert app.project_id == "demo-project"
+    finally:
+        firebase_admin.delete_app(app)
+        reset_firebase_auth_service()
+
+
+def test_firestore_emulator_with_real_auth_keeps_credentials(monkeypatch) -> None:
+    monkeypatch.setenv("FIREBASE_AUTH_EMULATOR_HOST", "")
+    monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "")
+    captured: dict[str, object] = {}
+
+    class StubApp:
+        project_id = "demo-project"
+
+    def fake_certificate(value: object) -> str:
+        captured["service_account"] = value
+        return "credential-handle"
+
+    def fake_initialize_app(cred: object = None, options: object = None) -> StubApp:
+        captured["cred"] = cred
+        captured["options"] = options
+        return StubApp()
+
+    monkeypatch.setattr(
+        "app.core.firebase.credentials.Certificate", fake_certificate
+    )
+    monkeypatch.setattr(
+        "app.core.firebase.firebase_admin.initialize_app", fake_initialize_app
+    )
+    service = FirebaseAuthService(
+        Settings(
+            firebase_project_id="demo-project",
+            firebase_credentials_json='{"project_id": "demo-project"}',
+            firestore_emulator_host="127.0.0.1:8080",
+        )
+    )
+
+    app = service.app
+    assert app.project_id == "demo-project"
+    assert captured["cred"] == "credential-handle"
+    assert captured["options"] == {"projectId": "demo-project"}
+    assert os.environ.get("FIRESTORE_EMULATOR_HOST") == "127.0.0.1:8080"
+    assert not os.environ.get("FIREBASE_AUTH_EMULATOR_HOST")
+
+
+def test_technician_indexes_match_order_fields() -> None:
+    indexes_path = Path(__file__).resolve().parents[2] / "firestore.indexes.json"
+    data = json.loads(indexes_path.read_text(encoding="utf-8"))
+    technician_indexes = [
+        index
+        for index in data["indexes"]
+        if index.get("collectionGroup") == "technicians"
+        and index.get("queryScope") == "COLLECTION"
+    ]
+    assert len(technician_indexes) == 3
+    for index in technician_indexes:
+        fields = index["fields"]
+        ordered_paths = [field["fieldPath"] for field in fields if "order" in field]
+        assert ordered_paths[-2:] == ["name", "created_at"]
+        assert fields[-1] == {
+            "fieldPath": "created_at",
+            "order": "ASCENDING",
+        }

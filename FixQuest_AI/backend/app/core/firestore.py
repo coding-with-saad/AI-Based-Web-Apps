@@ -13,7 +13,10 @@ from functools import lru_cache
 
 from app.core.config import Settings, get_settings
 from app.core.firebase import FirebaseConfigError, get_firebase_auth_service
-from app.db.firestore_backend import GoogleFirestoreBackend
+from app.db.firestore_backend import (
+    FirestoreConfigError,
+    GoogleFirestoreBackend,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,24 @@ class FirestoreService:
         if self._backend is None:
             self._backend = GoogleFirestoreBackend(self.client)
         return self._backend
+
+    def ping(self, *, timeout: float = 5.0) -> None:
+        """Verify Firestore connectivity with a single lightweight read.
+
+        Reads a harmless probe document and discards the result. The Admin SDK
+        bypasses Security Rules, so this also exercises credentials. Any
+        failure propagates as a safe domain error for readiness reporting.
+        """
+        try:
+            self.client.collection("_readiness").document("probe").get(
+                timeout=timeout
+            )
+        except FirebaseConfigError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - convert to safe domain error
+            raise FirestoreConfigError(
+                "Firestore connectivity check failed."
+            ) from exc
 
     def _initialize(self):  # noqa: ANN202
         if not self._settings.firebase_project_id.strip():

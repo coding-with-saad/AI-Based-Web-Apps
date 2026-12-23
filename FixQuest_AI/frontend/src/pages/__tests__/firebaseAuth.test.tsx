@@ -15,11 +15,14 @@ const mocks = vi.hoisted(() => ({
   idToken: vi.fn(),
   subscribe: vi.fn(),
   authMode: { value: "firebase" as "legacy" | "dual" | "firebase" },
+  configError: { value: null as string | null },
 }));
 
 vi.mock("../../lib/firebase/config", () => ({
   getAuthMode: () => mocks.authMode.value,
-  isFirebaseAuthEnabled: () => mocks.authMode.value !== "legacy",
+  getFirebaseConfigError: () => mocks.configError.value,
+  isFirebaseAuthEnabled: () =>
+    mocks.authMode.value !== "legacy" && !mocks.configError.value,
 }));
 
 vi.mock("../../lib/auth/firebaseAuth", () => ({
@@ -81,6 +84,7 @@ function stubRoutes(me = memberUser) {
 
 beforeEach(() => {
   mocks.authMode.value = "firebase";
+  mocks.configError.value = null;
   mocks.signIn.mockReset();
   mocks.signInWithCustomToken.mockReset();
   mocks.signOut.mockReset().mockResolvedValue(undefined);
@@ -246,5 +250,74 @@ describe("Firebase-backed auth context", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /admin/i })).not.toBeInTheDocument();
     expect(screen.getByText("Demo account")).toBeInTheDocument();
+  });
+
+  it("shows a configuration error instead of falling back to legacy login", async () => {
+    mocks.configError.value =
+      "Firebase Authentication (VITE_AUTH_MODE=firebase) is not fully configured. Set VITE_FIREBASE_API_KEY and rebuild the frontend.";
+    const fetchMock = stubRoutes();
+    const user = userEvent.setup();
+    renderApp("/login");
+
+    expect(await screen.findByText("Sign-in is not configured")).toBeInTheDocument();
+    expect(screen.getByText(/Set VITE_FIREBASE_API_KEY/)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/email/i), "member@example.com");
+    await user.type(screen.getByLabelText(/^password/i), "secret123");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByText("Sign-in failed")).toBeInTheDocument();
+    expect(mocks.signIn).not.toHaveBeenCalled();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/auth/login")),
+    ).toBe(false);
+  });
+
+  it("shows a configuration error on registration without calling the API", async () => {
+    mocks.configError.value =
+      "Firebase Authentication (VITE_AUTH_MODE=firebase) is not fully configured. Set VITE_FIREBASE_API_KEY and rebuild the frontend.";
+    const fetchMock = stubRoutes();
+    const user = userEvent.setup();
+    renderApp("/register");
+
+    expect(await screen.findByText("Registration is not configured")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/full name/i), "Morgan Member");
+    await user.type(screen.getByLabelText(/^email/i), "member@example.com");
+    await user.type(screen.getByLabelText(/^password/i), "secret123");
+    await user.type(screen.getByLabelText(/confirm password/i), "secret123");
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+
+    expect(await screen.findByText("Registration issue")).toBeInTheDocument();
+    expect(mocks.signIn).not.toHaveBeenCalled();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith("/v1/auth/register")),
+    ).toBe(false);
+  });
+
+  it("explains Firebase session persistence on the login page", async () => {
+    stubRoutes();
+    renderApp("/login");
+
+    expect(
+      await screen.findByText(
+        /Firebase keeps you signed in on this device across page reloads until you sign out/i,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/ends when the page is reloaded/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the in-memory session notice for legacy mode", async () => {
+    mocks.authMode.value = "legacy";
+    stubRoutes();
+    renderApp("/login");
+
+    expect(
+      await screen.findByText(
+        /this session is kept in memory and ends when the page is reloaded or you sign out/i,
+      ),
+    ).toBeInTheDocument();
   });
 });

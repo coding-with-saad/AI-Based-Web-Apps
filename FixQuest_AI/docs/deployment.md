@@ -12,10 +12,16 @@
 ```
 Browser
   └── Vercel (static React/Vite build)
+        ├── Firebase Authentication (public web config; ID tokens)
         └── HTTPS API calls ──► Render (FastAPI + Uvicorn)
-                                     └── MongoDB Atlas
+                                     ├── Firebase Admin SDK
+                                     ├── Cloud Firestore (DATA_BACKEND=firestore)
+                                     ├── MongoDB Atlas (rollback only)
                                      └── external AI provider (server-side key)
 ```
+
+FastAPI is the only data gateway: the browser never reads or writes Firestore
+directly, and `firestore.rules` denies all client access.
 
 The application lives in `FixQuest_AI/`. The Git root of the working copy is the
 parent `D:\Web Project`, so the provider **Root Directory** values below include
@@ -132,8 +138,8 @@ browser; see `frontend/README.md`. Do not point E2E at production.
 | `JWT_ALGORITHM` | No | No | Defaults to `HS256`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | No | Defaults to `60`. Short-lived access tokens; there is no refresh token. |
 | `AUTH_MODE` | No | No | `legacy` (default), `dual`, or `firebase`. Phase 1 supports all three; application data remains in MongoDB. |
-| `FIREBASE_PROJECT_ID` | When `AUTH_MODE` is `dual`/`firebase` | No | Firebase project ID. |
-| `FIREBASE_CREDENTIALS_JSON` | When `AUTH_MODE` is `dual`/`firebase` | **Yes** | Service-account JSON in a secret manager/env var. Never commit it. |
+| `FIREBASE_PROJECT_ID` | When `AUTH_MODE` is `dual`/`firebase` or `DATA_BACKEND=firestore` | No | Firebase project ID. Must match the frontend `VITE_FIREBASE_PROJECT_ID` and the service-account project. |
+| `FIREBASE_CREDENTIALS_JSON` | When `AUTH_MODE` is `dual`/`firebase` or `DATA_BACKEND=firestore` | **Yes** | Service-account JSON in a secret manager/env var. Never commit it. |
 | `FIREBASE_CREDENTIALS_PATH` | Alternative | **Yes** | Absolute path to a service-account JSON file outside the repo. |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Alternative | **Yes** | Standard ADC file path. |
 | `FIREBASE_AUTH_EMULATOR_HOST` | Development only | No | For example `127.0.0.1:9099`. Refused in production. |
@@ -157,6 +163,13 @@ browser; see `frontend/README.md`. Do not point E2E at production.
 | `AI_TIMEOUT_SECONDS` | No | No | Defaults to `20`. |
 | `AI_MAX_RETRIES` | No | No | Defaults to `2`. |
 | `FRONTEND_URL` | Yes | No | Exact deployed frontend origin, for example `https://fixquest-ai.vercel.app`. Comma-separate multiple origins. Do **not** use `*`. No trailing slash or path. |
+| `RATE_LIMIT_ENABLED` | No | No | Defaults to `true`. Per-process sliding-window limiter. |
+| `RATE_LIMIT_WINDOW_SECONDS` | No | No | Defaults to `60`. |
+| `RATE_LIMIT_REQUESTS` | No | No | General API requests per window per client; defaults to `120`. |
+| `RATE_LIMIT_AUTH_REQUESTS` | No | No | Login/register/password-change attempts per window; defaults to `10`. |
+| `RATE_LIMIT_AI_REQUESTS` | No | No | AI diagnosis/exchange calls per window; defaults to `30`. |
+| `TRUST_PROXY_HEADERS` | No | No | Defaults to `false`. Set `true` only behind a trusted proxy that overwrites `X-Forwarded-For`. |
+| `SECURITY_HEADERS_ENABLED` | No | No | Defaults to `true`; adds nosniff, frame deny, referrer/permissions policy, no-store, and HTTPS-production HSTS. |
 | `LOG_LEVEL` | No | No | `DEBUG`, `INFO`, `WARNING`, or `ERROR`; defaults to `INFO`. |
 | `API_V1_PREFIX` | No | No | Defaults to `/api/v1`. Compatibility aliases under `/api` are also mounted. |
 
@@ -194,7 +207,7 @@ gateway.
 | `VITE_AUTH_MODE` | No | No | `legacy` (default), `dual`, or `firebase`. Must match the backend auth mode for Firebase sessions. |
 | `VITE_FIREBASE_API_KEY` | When Firebase is enabled | No | Public Firebase Web API key. |
 | `VITE_FIREBASE_AUTH_DOMAIN` | When Firebase is enabled | No | Public Firebase Auth domain. |
-| `VITE_FIREBASE_PROJECT_ID` | When Firebase is enabled | No | Firebase project ID. |
+| `VITE_FIREBASE_PROJECT_ID` | When Firebase is enabled | No | Firebase project ID. Must equal backend `FIREBASE_PROJECT_ID`; a mismatch fails ID-token verification (`401`). |
 | `VITE_FIREBASE_APP_ID` | When Firebase is enabled | No | Public Firebase Web app ID. |
 | `VITE_FIREBASE_MESSAGING_SENDER_ID` | Optional | No | Public sender ID. |
 | `VITE_FIREBASE_AUTH_EMULATOR_URL` | Development only | No | For example `http://127.0.0.1:9099`. |
@@ -273,10 +286,10 @@ Notes:
   crash loop.
 - Free plans may sleep and cold-start. This is an availability limitation, not a
   guarantee of uptime.
-- Application-level distributed rate limiting is not implemented. If brute-force
-  protection is required, add it at the proxy/platform layer or implement a
-  shared-store limiter in a later phase. A per-process limiter would be
-  inconsistent across instances.
+- A per-process sliding-window rate limiter now protects auth, AI, and general
+  API traffic. It is not distributed: multiple Render instances each keep their
+  own counters, so a shared store (for example Redis) is still recommended for a
+  globally consistent limit.
 - API documentation is currently served at `/docs`, `/redoc`, and
   `/openapi.json`. FastAPI exposes these by default in all environments. If you
   do not want public API docs in production, that requires a code change and was
@@ -382,6 +395,18 @@ Before deploying:
 - [ ] Backups or a dump schedule exist, and a restore path is understood.
 - [ ] `VITE_API_BASE_URL` points at the Render API and ends in `/api`.
 - [ ] No secrets exist in `VITE_*` variables.
+- [ ] Firebase project created; Email/Password enabled; Vercel/Render domains
+      authorized in Firebase Authentication.
+- [ ] `FIREBASE_PROJECT_ID` and service-account credentials are set on Render
+      (secret manager); no service-account file is in Git.
+- [ ] `VITE_AUTH_MODE` matches the backend `AUTH_MODE`; all public
+      `VITE_FIREBASE_*` values are set on Vercel.
+- [ ] `DATA_BACKEND` is the intended backend; if `firestore`, the rules and
+      indexes are deployed and `MONGODB_URI` is either unset or kept as rollback.
+- [ ] `RATE_LIMIT_ENABLED=true`; `TRUST_PROXY_HEADERS` reflects the actual proxy
+      setup (never `true` when clients can reach Render directly).
+- [ ] `FRONTEND_URL` lists only real frontend origins (no wildcard).
+- [ ] A migration dry run report has been reviewed before any data cutover.
 
 After deploying:
 
@@ -468,9 +493,9 @@ Demo script for a reviewer:
   Vercel project, custom domain, Atlas cluster, or production smoke test is
   claimed.
 - No CI/CD pipeline is configured; releases are manual.
-- Application-level distributed rate limiting is not implemented. Auth
-  brute-force protection must be provided by the platform/proxy or a future
-  shared-store limiter.
+- Rate limiting is implemented per process (`RATE_LIMIT_*`); a multi-instance
+  deployment still needs a shared store or proxy-level protection for a global
+  limit.
 - No refresh-token endpoint or server-side token revocation for legacy JWTs.
   Firebase mode restores its session after a reload via the Firebase SDK, but
   legacy JWT sessions remain memory-only; a captured token remains valid until

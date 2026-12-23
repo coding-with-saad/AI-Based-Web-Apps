@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_v1_prefix: str = "/api/v1"
 
+    # Abuse protection (per process; see docs/security-audit.md for the
+    # multi-instance limitation). Windows are sliding and per client address.
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = 60
+    rate_limit_requests: int = 120
+    rate_limit_auth_requests: int = 10
+    rate_limit_ai_requests: int = 30
+    # Only enable behind a trusted reverse proxy that overwrites X-Forwarded-For.
+    trust_proxy_headers: bool = False
+    security_headers_enabled: bool = True
+
     @property
     def cors_origins(self) -> list[str]:
         """Return configured CORS origins, split on commas."""

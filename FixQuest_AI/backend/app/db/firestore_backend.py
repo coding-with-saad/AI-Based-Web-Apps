@@ -123,11 +123,17 @@ class GoogleFirestoreBackend:
         filters: Iterable[Filter] = (),
         group: bool = False,
     ) -> int:
-        # Streaming keeps the adapter portable across SDK versions and the fake
-        # backend. Aggregation can replace this once parity is verified.
-        return len(
-            self._query(self._collection(collection, group=group), filters=filters)
+        # Firestore's count aggregation bills one document read per 1000
+        # entries instead of streaming every document to the client.
+        query = self._build_query(
+            self._collection(collection, group=group), filters=filters
         )
+        try:
+            result = query.count(alias="total").get()
+            return int(result[0][0].value)
+        except (AttributeError, TypeError):
+            # Older SDKs without aggregation support.
+            return len(query.stream())
 
     # -- writes ----------------------------------------------------------
     def set(
@@ -171,7 +177,7 @@ class GoogleFirestoreBackend:
             raise FirestoreConfigError("Collection groups are read-only.")
         return self._client.collection(collection).document(doc_id)
 
-    def _query(
+    def _build_query(
         self,
         collection_ref: Any,
         *,
@@ -179,8 +185,7 @@ class GoogleFirestoreBackend:
         order: Iterable[Order] = (),
         offset: int = 0,
         limit: int | None = None,
-        transaction: Any | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> Any:
         from google.cloud import firestore
 
         query = collection_ref
@@ -202,6 +207,25 @@ class GoogleFirestoreBackend:
             query = query.offset(offset)
         if limit is not None:
             query = query.limit(limit)
+        return query
+
+    def _query(
+        self,
+        collection_ref: Any,
+        *,
+        filters: Iterable[Filter] = (),
+        order: Iterable[Order] = (),
+        offset: int = 0,
+        limit: int | None = None,
+        transaction: Any | None = None,
+    ) -> list[dict[str, Any]]:
+        query = self._build_query(
+            collection_ref,
+            filters=filters,
+            order=order,
+            offset=offset,
+            limit=limit,
+        )
         docs = query.stream(transaction=transaction) if transaction else query.stream()
         return [{**(snapshot.to_dict() or {}), "_id": snapshot.id} for snapshot in docs]
 

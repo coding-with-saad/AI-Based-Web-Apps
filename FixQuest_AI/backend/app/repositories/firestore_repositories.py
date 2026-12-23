@@ -179,13 +179,12 @@ class FirestoreUserRepository(_BaseFirestoreRepository):
             filters.append(("role", "==", role))
         if is_active is not None:
             filters.append(("is_active", "==", is_active))
-        documents = [
-            from_storage(doc)
-            for doc in self.backend.query(
-                "users", filters=filters, order=[Order("created_at", True)]
-            )
-        ]
+        order = [Order("created_at", True)]
         if search:
+            documents = [
+                from_storage(doc)
+                for doc in self.backend.query("users", filters=filters, order=order)
+            ]
             needle = search.strip().lower()
             documents = [
                 doc
@@ -193,8 +192,21 @@ class FirestoreUserRepository(_BaseFirestoreRepository):
                 if _matches_search(doc.get("email"), needle)
                 or _matches_search(doc.get("full_name"), needle)
             ]
-        documents.sort(key=lambda doc: (doc["created_at"], doc["_id"]), reverse=True)
-        return _paginate(documents, skip, limit), len(documents)
+            documents.sort(key=lambda doc: (doc["created_at"], doc["_id"]), reverse=True)
+            return _paginate(documents, skip, limit), len(documents)
+
+        total = self.backend.count("users", filters=filters)
+        documents = [
+            from_storage(doc)
+            for doc in self.backend.query(
+                "users",
+                filters=filters,
+                order=order,
+                offset=max(skip, 0),
+                limit=max(limit, 1),
+            )
+        ]
+        return documents, total
 
     def count(self, query: dict[str, Any] | None = None) -> int:
         query = query or {}
@@ -207,7 +219,9 @@ class FirestoreUserRepository(_BaseFirestoreRepository):
                 filters.append((key, "==", value))
         documents = self.backend.query("users", filters=filters)
         if excluded_id is not None:
-            documents = [doc for doc in documents if doc["_id"] != str(excluded_id)]
+            documents = [
+                doc for doc in documents if str(doc["_id"]) != str(excluded_id)
+            ]
         return len(documents)
 
     def update_user(
@@ -319,15 +333,13 @@ class FirestoreApplianceRepository(_BaseFirestoreRepository):
             filters.append(("category", "==", category))
         if status:
             filters.append(("status", "==", status))
-        documents = [
-            from_storage(doc)
-            for doc in self.backend.query(
-                _user_path(owner_id, "appliances"),
-                filters=filters,
-                order=[Order("created_at", True)],
-            )
-        ]
+        path = _user_path(owner_id, "appliances")
+        order = [Order("created_at", True)]
         if search:
+            documents = [
+                from_storage(doc)
+                for doc in self.backend.query(path, filters=filters, order=order)
+            ]
             needle = search.strip().lower()
             documents = [
                 doc
@@ -336,7 +348,20 @@ class FirestoreApplianceRepository(_BaseFirestoreRepository):
                 or _matches_search(doc.get("brand"), needle)
                 or _matches_search(doc.get("model"), needle)
             ]
-        return _paginate(documents, skip, limit), len(documents)
+            return _paginate(documents, skip, limit), len(documents)
+
+        total = self.backend.count(path, filters=filters)
+        documents = [
+            from_storage(doc)
+            for doc in self.backend.query(
+                path,
+                filters=filters,
+                order=order,
+                offset=max(skip, 0),
+                limit=max(limit, 1),
+            )
+        ]
+        return documents, total
 
     def update_by_owner(
         self, owner_id: ObjectId, appliance_id: ObjectId, updates: dict[str, Any]
@@ -386,15 +411,19 @@ class FirestoreDiagnosisRepository(_BaseFirestoreRepository):
             filters.append(("appliance_id", "==", str(appliance_id)))
         if urgency:
             filters.append(("urgency", "==", urgency))
+        path = _user_path(owner_id, "diagnoses")
+        total = self.backend.count(path, filters=filters)
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
-                _user_path(owner_id, "diagnoses"),
+                path,
                 filters=filters,
                 order=[Order("created_at", True)],
+                offset=max(skip, 0),
+                limit=max(limit, 1),
             )
         ]
-        return _paginate(documents, skip, limit), len(documents)
+        return documents, total
 
     def count_by_owner(self, owner_id: ObjectId) -> int:
         return self.backend.count(_user_path(owner_id, "diagnoses"))
@@ -733,21 +762,34 @@ class FirestoreTechnicianRepository(_BaseFirestoreRepository):
             filters.append(("is_active", "==", active))
         if category:
             filters.append(("service_categories", "array_contains", category))
-        documents = [
-            from_storage(doc)
-            for doc in self.backend.query(
-                "technicians", filters=filters, order=[Order("name")]
-            )
-        ]
+        order = [Order("name"), Order("created_at")]
         if service_area:
+            documents = [
+                from_storage(doc)
+                for doc in self.backend.query(
+                    "technicians", filters=filters, order=order
+                )
+            ]
             needle = service_area.strip().lower()
             documents = [
                 doc
                 for doc in documents
                 if needle in str(doc.get("service_area", "")).lower()
             ]
-        documents.sort(key=lambda doc: (doc.get("name", ""), doc["created_at"]))
-        return _paginate(documents, skip, limit), len(documents)
+            return _paginate(documents, skip, limit), len(documents)
+
+        total = self.backend.count("technicians", filters=filters)
+        documents = [
+            from_storage(doc)
+            for doc in self.backend.query(
+                "technicians",
+                filters=filters,
+                order=order,
+                offset=max(skip, 0),
+                limit=max(limit, 1),
+            )
+        ]
+        return documents, total
 
     def update(
         self, technician_id: ObjectId, updates: dict[str, Any]
@@ -797,13 +839,18 @@ class FirestoreAuditRepository(_BaseFirestoreRepository):
         filters: list[Filter] = []
         if action:
             filters.append(("action", "==", action))
+        total = self.backend.count("audit_logs", filters=filters)
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
-                "audit_logs", filters=filters, order=[Order("created_at", True)]
+                "audit_logs",
+                filters=filters,
+                order=[Order("created_at", True)],
+                offset=max(skip, 0),
+                limit=max(limit, 1),
             )
         ]
-        return _paginate(documents, skip, limit), len(documents)
+        return documents, total
 
     def count(self) -> int:
         return self.backend.count("audit_logs")
@@ -898,14 +945,18 @@ class FirestoreConversationRepository(_BaseFirestoreRepository):
     def list_by_owner(
         self, owner_id: ObjectId, *, skip: int, limit: int
     ) -> tuple[list[dict[str, Any]], int]:
+        path = _user_path(owner_id, "conversations")
+        total = self.backend.count(path)
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
-                _user_path(owner_id, "conversations"),
+                path,
                 order=[Order("created_at", True)],
+                offset=max(skip, 0),
+                limit=max(limit, 1),
             )
         ]
-        return _paginate(documents, skip, limit), len(documents)
+        return documents, total
 
     def get_by_id(
         self, owner_id: ObjectId, conversation_id: ObjectId

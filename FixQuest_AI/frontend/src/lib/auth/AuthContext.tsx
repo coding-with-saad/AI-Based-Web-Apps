@@ -19,7 +19,7 @@ import {
   firebaseSignOut,
   subscribeToFirebaseAuth,
 } from "./firebaseAuth";
-import { getAuthMode, isFirebaseAuthEnabled } from "../firebase/config";
+import { getAuthMode, getFirebaseConfigError, isFirebaseAuthEnabled } from "../firebase/config";
 
 export type AuthStatus = "initializing" | "authenticated" | "anonymous";
 
@@ -87,6 +87,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (input: { email: string; password: string }): Promise<User> => {
+      const configError = getFirebaseConfigError();
+      if (configError) {
+        throw new Error(configError);
+      }
       const email = input.email.trim();
       if (!usingFirebase) {
         return legacyLogin(email, input.password);
@@ -125,6 +129,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string;
       full_name: string;
     }): Promise<User> => {
+      const configError = getFirebaseConfigError();
+      if (configError) {
+        throw new Error(configError);
+      }
       const email = input.email.trim();
       await authApi.register({
         email,

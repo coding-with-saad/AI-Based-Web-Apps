@@ -184,3 +184,52 @@ No shipped secrets were found, the identified critical configuration risk
 key navigation, dialog, tab, and form interactions were made keyboard-accessible
 and contrast-safe. Remaining items are documented above and are not claimed as
 certified or fully tested.
+
+## 13. Phase 4 addendum (security, performance, production readiness)
+
+This addendum supersedes the rate-limiting limitation noted in section 3.
+
+### Fixed / added
+
+| Item | Change |
+| --- | --- |
+| Missing abuse protection | Added `RateLimitMiddleware` (sliding window, per client + rule). Auth endpoints: 10/min. AI creation/exchange: 30/min. General API: 120/min. Returns `429 RATE_LIMITED` with `Retry-After`. Configurable via `RATE_LIMIT_*`; `TRUST_PROXY_HEADERS=false` by default so `X-Forwarded-For` cannot be spoofed. |
+| Missing security headers | Added `SecurityHeadersMiddleware`: `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, COOP/CORP, `frame-ancestors 'none'` CSP, `Cache-Control: no-store`, and HSTS only for HTTPS production traffic. |
+| Firestore read cost | `GoogleFirestoreBackend.count` now uses count aggregation instead of streaming every document. Lists for users, appliances, diagnoses, technicians, audit logs, and conversations push `offset`/`limit` into Firestore when no Python-side search is required. |
+| Frontend bundle | Route-level `React.lazy` code splitting. Main bundle fell from 610.5 KB (171.5 KB gzip) to 422.2 KB (130.8 KB gzip); the >500 KB advisory is gone. |
+| Unsafe response parsing | The API client now rejects a successful non-JSON response as `INVALID_RESPONSE` instead of returning text cast as data. |
+| Firestore ordering inconsistency | Conversation listing now orders newest first on both backends. |
+
+### Firebase / Firestore status
+
+- `firestore.rules` denies every direct client read/write; FastAPI remains the
+  only data gateway and the Admin SDK bypasses rules.
+- Service-account credentials are backend-only (`.env`/secret manager); the
+  frontend receives only public `VITE_FIREBASE_*` identifiers.
+- Composite indexes are declared in `firestore.indexes.json`.
+- Rules were **not** executed against the Firestore emulator in this phase.
+
+### Verified (actual results)
+
+| Command | Result |
+| --- | --- |
+| `backend: pytest -q` | **254 passed**, 1 warning |
+| `backend: python -m compileall -q app tests scripts` | OK |
+| `frontend: npm run typecheck` | passed |
+| `frontend: npx vitest run --maxWorkers=1` | **97 passed**, 18 files |
+| `frontend: npm run build` | passed; no chunk-size warning |
+| `frontend: npm audit --omit=dev` | 0 vulnerabilities |
+| `backend: pip check` | no broken requirements |
+| `backend: pip-audit` | not installed; not run |
+
+### Remaining risks
+
+- The rate limiter is per process. Multiple Render instances need a shared
+  store (for example Redis) for a global limit.
+- No real Firestore/Auth emulator or live-project smoke test in this
+  environment; Firestore paths are covered by the in-memory backend fake.
+- No formal penetration test, SAST/DAST, screen-reader test, or real-device
+  viewport matrix.
+- `pip-audit` is unavailable, so Python dependency vulnerability scanning is
+  still a gap.
+- Conversation exchange writes are not a single cross-collection transaction.

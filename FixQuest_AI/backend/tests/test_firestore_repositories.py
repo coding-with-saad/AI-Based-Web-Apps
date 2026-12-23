@@ -265,6 +265,24 @@ def test_warranty_derived_status_and_soft_delete(client) -> None:
     assert listed["total"] == 0
 
 
+def test_user_count_can_exclude_a_specific_id(backend) -> None:
+    """Regression: ids are ObjectIds after hydration, so exclusion must stringify."""
+    from bson import ObjectId
+
+    from app.repositories.firestore_repositories import FirestoreUserRepository
+
+    repo = FirestoreUserRepository(backend)
+    first = repo.create_user(
+        email="first@example.com", password_hash="x", full_name="First"
+    )
+    repo.create_user(email="second@example.com", password_hash="x", full_name="Second")
+    admin_id = ObjectId("64b0000000000000000000aa")
+
+    assert repo.count() == 2
+    assert repo.count({"_id": {"$ne": first["_id"]}}) == 1
+    assert repo.count({"_id": {"$ne": admin_id}}) == 2
+
+
 def test_technician_directory_and_admin_stats(client) -> None:
     owner = _register(client)
     # Public directory is readable by authenticated users; there are no entries.

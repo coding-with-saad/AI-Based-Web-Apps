@@ -11,9 +11,9 @@
 | 0 | Baseline audit, roadmap, risks, Firebase prerequisites | Complete (plan only) |
 | 1 | Firebase foundation + authentication | Complete (verified) |
 | 2 | Firestore data layer + conversation retention | Complete (verified) |
-| 3 | Full application integration + conversation UI (this phase) | Complete (verified; awaiting Phase 4 approval) |
-| 4 | Data migration dry run and parity checks | Tooling complete; staging run pending |
-| 5 | Cutover and MongoDB removal | Not started |
+| 3 | Full application integration + conversation UI | Complete (verified) |
+| 4 | Security, performance, production readiness | Complete (verified) |
+| 5 | Final QA, deployment preparation, project completion (this phase) | Complete (verified; no deployment, commit, or production cutover) |
 
 ## Phase 1 — Firebase foundation and authentication
 
@@ -265,6 +265,88 @@ Run locally on 2026-12-14 without production credentials:
 - Conversation title/category are fixed at creation; only the latest 10 are
   reachable by design.
 - Migration against real data and index deployment remain pending (Phase 4).
+
+## Phase 4 — Security, performance, and production readiness
+
+### Implemented
+
+- **Abuse protection**: `RateLimitMiddleware` with a dependency-free,
+  thread-safe sliding window. Auth endpoints (login/register/password change)
+  are limited to 10/min, AI creation and conversation exchange to 30/min, and
+  general API traffic to 120/min per client. `429` includes `Retry-After` and the
+  shared error envelope. Forwarded-for headers are ignored unless
+  `TRUST_PROXY_HEADERS=true`.
+- **Security headers**: nosniff, frame deny, no-referrer, restrictive
+  permissions policy, COOP/CORP, `frame-ancestors 'none'`, `no-store`, and HSTS
+  only for HTTPS production traffic.
+- **Firestore performance**: count aggregation replaces full document streams;
+  list queries for users, appliances, diagnoses, technicians, audit logs, and
+  conversations push `offset`/`limit` to Firestore when no Python-side search is
+  needed. Conversation ordering is now newest-first on both backends.
+- **Frontend performance**: route-level `React.lazy` code splitting cut the main
+  bundle from 610.5 KB (171.5 KB gzip) to 422.2 KB (130.8 KB gzip); the
+  chunk-size advisory is gone.
+- **Response safety**: a successful but non-JSON API response is now rejected as
+  `INVALID_RESPONSE` instead of being returned as data.
+- **Documentation**: Phase 4 security addendum, deployment readiness checklist,
+  environment variables, and completion report.
+
+### Verified
+
+- Backend: **254 passed** (1 unrelated Starlette warning); `compileall` OK.
+- Frontend: **97 passed** across 18 files; typecheck clean; production build
+  succeeds without the chunk-size warning.
+- `npm audit --omit=dev`: **0 vulnerabilities**.
+- `pip check`: **no broken requirements**.
+- `pip-audit`: not installed; Python dependency vulnerability scanning remains a
+  documented gap.
+
+### Remaining risks / not done
+
+- The rate limiter is per process; multiple instances need a shared store.
+- No live Firebase/Firestore emulator smoke test or rules-unit test.
+- No formal penetration test, SAST/DAST, screen-reader test, or device matrix.
+- Conversation exchange is not a single cross-collection transaction.
+- No deployment, no data migration run, no commits.
+
+## Phase 5 — Final QA, deployment preparation, project completion
+
+### Implemented
+
+- Full end-to-end API journeys on the Firestore backend (in-memory fake):
+  registration/login, profile, appliance CRUD/search/archive, diagnosis +
+  feedback + duplicate rejection, conversation create/exchange/history/delete,
+  recurring maintenance + skip/reopen, warranty create/edit/delete, technician
+  directory/admin management, admin stats/users/feedback/audit logs.
+- Cross-account security suite: two accounts, read/update/delete denial
+  (`404`) for appliances, diagnoses, feedback, maintenance, warranties, and
+  conversations; `403` for admin endpoints; demo account with tampered
+  `role=admin` still denied.
+- Regression fix: `FirestoreUserRepository.count` compared hydrated `ObjectId`
+  ids to strings, so `{"_id": {"$ne": id}}` never excluded the target (used by the
+  last-active-admin guard). Now stringifies both sides; covered by a test.
+- Final project documentation set (`PROJECT_COMPLETION_REPORT`,
+  `DEPLOYMENT_GUIDE`, `FINAL_TEST_REPORT`, `ENVIRONMENT_SETUP_GUIDE`,
+  `SYSTEM_ARCHITECTURE`, `USER_GUIDE`, `ADMIN_GUIDE`, `KNOWN_ISSUES`,
+  `DEMO_GUIDE`).
+
+### Verified
+
+- Backend: **257 passed**; `compileall app` OK.
+- Frontend: typecheck clean; **97 passed** across 18 files; production build
+  succeeds (422.16 KB main bundle, 130.84 KB gzip).
+- `npm audit --omit=dev`: 0 vulnerabilities; `pip check`: no broken requirements.
+- Secret-pattern scan of non-ignored files: only documentation placeholders
+  (`mongodb+srv://...`), no real credentials.
+- No live Firebase/Firestore/Auth emulator, browser E2E, or production
+  deployment was available or performed.
+
+### Outstanding
+
+- External Firebase/Vercel/Render/AI configuration and a staging migration run.
+- Real-device responsive and screen-reader verification.
+- Shared-store rate limiting for multi-instance deployments.
+- Python dependency vulnerability scan (`pip-audit` unavailable).
 
 ## Invariants that must survive later phases
 

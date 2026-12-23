@@ -74,7 +74,10 @@ class FirebaseAuthService:
         options = {"projectId": project_id}
 
         try:
-            if emulator_host or firestore_emulator:
+            # Only the Auth emulator can replace Auth credentials. A Firestore
+            # emulator alone must still use real credentials for Firebase Auth;
+            # otherwise Auth admin operations would silently run unauthenticated.
+            if emulator_host:
                 # The Auth emulator does not require real service-account keys.
                 return firebase_admin.initialize_app(options=options)
 
@@ -101,7 +104,8 @@ class FirebaseAuthService:
             raise FirebaseConfigError(
                 "Firebase credentials are not configured; set "
                 "FIREBASE_CREDENTIALS_JSON, FIREBASE_CREDENTIALS_PATH, "
-                "GOOGLE_APPLICATION_CREDENTIALS, or the Auth emulator host."
+                "GOOGLE_APPLICATION_CREDENTIALS, or FIREBASE_AUTH_EMULATOR_HOST "
+                "(the Firestore emulator alone does not replace Auth credentials)."
             )
         except FirebaseConfigError:
             raise
@@ -218,18 +222,33 @@ def reset_firebase_auth_service() -> None:
 
 
 def initialize_firebase_if_configured() -> bool:
-    """Best-effort startup initialization; readiness reports degraded on failure."""
+    """Best-effort startup initialization; readiness reports degraded on failure.
+
+    Firebase Admin is initialized when Firebase Authentication is enabled or
+    when Firestore is the data backend (Firestore needs the same Admin app and
+    credentials). Legacy auth with the MongoDB backend never initializes it.
+    """
     settings = get_settings()
-    if settings.auth_mode.strip().lower() == "legacy":
+    auth_mode = settings.auth_mode.strip().lower()
+    if auth_mode == "legacy" and not settings.firestore_enabled:
         return False
     if not settings.firebase_configured:
-        logger.warning(
-            "Firebase auth is enabled but credentials/project settings are incomplete"
-        )
+        if auth_mode == "legacy":
+            logger.warning(
+                "DATA_BACKEND=firestore requires Firebase credentials; "
+                "project/credential settings are incomplete"
+            )
+        else:
+            logger.warning(
+                "Firebase auth is enabled but credentials/project settings are incomplete"
+            )
         return False
     try:
         get_firebase_auth_service().app
-        logger.info("Firebase Admin SDK initialized")
+        if auth_mode == "legacy":
+            logger.info("Firebase Admin SDK initialized for Firestore")
+        else:
+            logger.info("Firebase Admin SDK initialized")
         return True
     except FirebaseConfigError:
         logger.exception("Firebase Admin SDK configuration failed")

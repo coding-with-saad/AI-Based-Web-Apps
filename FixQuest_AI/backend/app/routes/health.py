@@ -40,7 +40,9 @@ def readiness() -> JSONResponse:
         try:
             from app.core.firestore import get_firestore_service
 
-            get_firestore_service().client
+            # A constructed client alone does not prove connectivity; perform
+            # one lightweight read so readiness reflects a reachable backend.
+            get_firestore_service().ping()
         except Exception:  # noqa: BLE001 - readiness must never leak internals
             logger.warning("Firestore readiness check failed", exc_info=True)
             return JSONResponse(
