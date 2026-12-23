@@ -932,11 +932,24 @@ class FirestoreConversationRepository(_BaseFirestoreRepository):
         def _create(tx) -> None:
             nonlocal deleted_id
             existing = tx.query(path, order=[Order("created_at")])
-            # Delete from the front until there is room for the new record.
-            while len(existing) >= self.limit:
-                oldest = existing.pop(0)
-                tx.delete(path, str(oldest["_id"]))
-                deleted_id = str(oldest["_id"])
+            overflow = max(0, len(existing) - self.limit + 1)
+            evicted = existing[:overflow]
+            # Firestore needs all reads before writes, and deleting a parent
+            # document does not remove its messages subcollection. Read the
+            # evicted messages now and delete them in the same transaction.
+            evictions: list[tuple[str, str, list[str]]] = []
+            for oldest in evicted:
+                conversation_id = str(oldest["_id"])
+                messages_path = f"{path}/{conversation_id}/messages"
+                message_ids = [
+                    str(message["_id"]) for message in tx.query(messages_path)
+                ]
+                evictions.append((conversation_id, messages_path, message_ids))
+            for conversation_id, messages_path, message_ids in evictions:
+                for message_id in message_ids:
+                    tx.delete(messages_path, message_id)
+                tx.delete(path, conversation_id)
+                deleted_id = conversation_id
             tx.set(path, doc_id, document)
 
         self.backend.run_transaction(_create)
@@ -970,7 +983,12 @@ class FirestoreConversationRepository(_BaseFirestoreRepository):
         path = _user_path(owner_id, "conversations")
         if self.backend.get(path, str(conversation_id)) is None:
             return False
+        # Delete the parent first so no new message can be appended, then
+        # remove the messages subcollection (Firestore does not cascade).
         self.backend.delete(path, str(conversation_id))
+        messages_path = f"{path}/{conversation_id}/messages"
+        for message in self.backend.query(messages_path):
+            self.backend.delete(messages_path, str(message["_id"]))
         return True
 
     def add_message(

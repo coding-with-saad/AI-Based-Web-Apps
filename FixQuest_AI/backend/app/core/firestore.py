@@ -76,7 +76,7 @@ class FirestoreService:
         # Reuse the authenticated Admin app so credentials exist exactly once.
         app = get_firebase_auth_service().app
 
-        from google.cloud import firestore
+        from firebase_admin import firestore
 
         database = self._settings.firestore_database.strip() or "(default)"
         try:

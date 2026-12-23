@@ -28,9 +28,11 @@ class _FakeProvider(DiagnosisProvider):
 
     def __init__(self) -> None:
         self.calls = 0
+        self.last_symptoms: str | None = None
 
     async def generate(self, *, symptoms, category=None, appliance_context=None):
         self.calls += 1
+        self.last_symptoms = symptoms
         return {
             "summary": "Restricted airflow is a likely contributor.",
             "possible_causes": [
@@ -219,6 +221,81 @@ def test_exchange_is_owner_isolated(client, provider) -> None:
     )
     assert denied.status_code == 404
     assert provider.calls == 0
+
+
+def test_exchange_screens_full_long_message_beyond_context_limit(
+    client, provider
+) -> None:
+    owner = _register(client)
+    conversation = client.post(
+        BASE, json={"title": "Long message"}, headers=owner["headers"]
+    ).json()
+    content = ("The unit rattles. " * 120) + " There is smoke coming from the back."
+    assert 1900 < len(content) <= 4000
+
+    reply = client.post(
+        f"{BASE}/{conversation['id']}/exchange",
+        json={"content": content},
+        headers=owner["headers"],
+    )
+    assert reply.status_code == 201, reply.text
+    body = reply.json()
+    assert "smoke" in body["diagnosis"]["safety_flags"]
+    assert body["diagnosis"]["urgency"] == "emergency"
+    assert body["assistant_message"]["safety_flags"] == ["smoke"]
+    assert provider.last_symptoms is not None
+    assert "smoke coming from the back" in provider.last_symptoms
+
+
+def test_deleting_conversation_removes_firestore_message_subcollection(
+    client, backend
+) -> None:
+    owner = _register(client)
+    conversation = client.post(
+        BASE, json={"title": "Delete me"}, headers=owner["headers"]
+    ).json()
+    posted = client.post(
+        f"{BASE}/{conversation['id']}/messages",
+        json={"role": "user", "content": "Please remove this message."},
+        headers=owner["headers"],
+    )
+    assert posted.status_code == 201
+    messages_path = (
+        f"users/{owner['id']}/conversations/{conversation['id']}/messages"
+    )
+    assert len(backend.documents(messages_path)) == 1
+
+    deleted = client.delete(
+        f"{BASE}/{conversation['id']}", headers=owner["headers"]
+    )
+    assert deleted.status_code == 204
+    assert backend.documents(messages_path) == []
+
+
+def test_retention_eviction_removes_evicted_firestore_messages(
+    client, backend
+) -> None:
+    owner = _register(client)
+    first = client.post(
+        BASE, json={"title": "Oldest"}, headers=owner["headers"]
+    ).json()
+    posted = client.post(
+        f"{BASE}/{first['id']}/messages",
+        json={"role": "user", "content": "Old message."},
+        headers=owner["headers"],
+    )
+    assert posted.status_code == 201
+    messages_path = f"users/{owner['id']}/conversations/{first['id']}/messages"
+    assert len(backend.documents(messages_path)) == 1
+
+    for index in range(10):
+        created = client.post(
+            BASE, json={"title": f"Session {index}"}, headers=owner["headers"]
+        )
+        assert created.status_code == 201
+
+    assert backend.get(f"users/{owner['id']}/conversations", first["id"]) is None
+    assert backend.documents(messages_path) == []
 
 
 def test_exchange_without_provider_saves_nothing(backend) -> None:

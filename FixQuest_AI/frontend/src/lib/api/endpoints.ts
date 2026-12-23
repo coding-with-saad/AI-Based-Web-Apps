@@ -25,6 +25,10 @@ import type {
   Warranty,
 } from "./types";
 
+// AI requests can include bounded provider retries on the backend; wait longer
+// than the default API timeout so a retried diagnosis is not aborted early.
+const AI_REQUEST_TIMEOUT_MS = 75_000;
+
 export interface PaginationQuery {
   page?: number;
   page_size?: number;
@@ -125,7 +129,7 @@ export const diagnosesApi = {
     symptoms: string;
     appliance_id?: string | null;
     category?: ApplianceCategory | null;
-  }) => api.post<Diagnosis>("/v1/diagnoses", input),
+  }) => api.post<Diagnosis>("/v1/diagnoses", input, { timeoutMs: AI_REQUEST_TIMEOUT_MS }),
   submitFeedback: (
     id: string,
     input: {
@@ -143,9 +147,11 @@ export const conversationsApi = {
   create: (input: { title?: string | null; category?: ApplianceCategory | null }) =>
     api.post<ConversationDetail>("/v1/conversations", input),
   exchange: (id: string, content: string) =>
-    api.post<ConversationExchange>(`/v1/conversations/${id}/exchange`, {
-      content,
-    }),
+    api.post<ConversationExchange>(
+      `/v1/conversations/${id}/exchange`,
+      { content },
+      { timeoutMs: AI_REQUEST_TIMEOUT_MS },
+    ),
   remove: (id: string) => api.delete(`/v1/conversations/${id}`),
 };
 

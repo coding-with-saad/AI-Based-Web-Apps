@@ -15,6 +15,7 @@ from app.repositories.conversations import ConversationRepository
 from app.repositories.diagnoses import DiagnosisRepository
 from app.repositories.firestore_repositories import FirestoreConversationRepository
 from app.schemas.conversations import (
+    MAX_MESSAGE_LENGTH,
     ConversationCreate,
     ConversationDetailResponse,
     ConversationExchangeRequest,
@@ -36,7 +37,8 @@ RETENTION_NOTICE = (
 # Only a compact tail of the conversation is sent back as model context.
 _CONTEXT_MESSAGES = 6
 _CONTEXT_CHARS = 1200
-_MAX_PROMPT_CHARS = 1900
+# Full latest user message plus bounded context and prompt wrapper.
+_MAX_PROMPT_CHARS = _CONTEXT_CHARS + MAX_MESSAGE_LENGTH + 128
 
 ConversationRepo = ConversationRepository | FirestoreConversationRepository
 
@@ -168,12 +170,12 @@ async def exchange(
             "Earlier troubleshooting conversation (context only, do not repeat):\n"
             f"{context}\n\nLatest user message:\n{payload.content}"
         )
-    prompt = prompt[:_MAX_PROMPT_CHARS]
 
     outcome = await generate_diagnosis(
         symptoms=prompt,
         category=conversation.get("category"),
         provider=provider,
+        max_input_length=_MAX_PROMPT_CHARS,
     )
 
     diagnosis_document = {

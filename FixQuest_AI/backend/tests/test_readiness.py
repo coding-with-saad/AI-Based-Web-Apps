@@ -151,3 +151,35 @@ def test_firestore_ping_reads_probe_document_and_wraps_errors() -> None:
     service._client = FailingClient()  # noqa: SLF001 - test-only injection
     with pytest.raises(FirestoreConfigError, match="connectivity"):
         service.ping(timeout=3.0)
+
+
+def test_firestore_service_initializes_admin_client(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import firebase_admin.firestore as admin_firestore
+
+    from app.core.config import Settings
+    from app.core.firestore import FirestoreService
+
+    fake_app = object()
+    fake_client = object()
+    calls: list[tuple[object, str]] = []
+
+    def fake_client_factory(*, app, database_id):
+        calls.append((app, database_id))
+        return fake_client
+
+    monkeypatch.setattr(
+        "app.core.firestore.get_firebase_auth_service",
+        lambda: SimpleNamespace(app=fake_app),
+    )
+    monkeypatch.setattr(admin_firestore, "client", fake_client_factory)
+
+    service = FirestoreService(
+        Settings(
+            firebase_project_id="demo-project",
+            firestore_database="custom-db",
+        )
+    )
+    assert service.client is fake_client
+    assert calls == [(fake_app, "custom-db")]

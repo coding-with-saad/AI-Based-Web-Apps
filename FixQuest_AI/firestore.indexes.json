@@ -137,6 +137,14 @@
       "collectionGroup": "technicians",
       "queryScope": "COLLECTION",
       "fields": [
+        { "fieldPath": "name", "order": "ASCENDING" },
+        { "fieldPath": "created_at", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "technicians",
+      "queryScope": "COLLECTION",
+      "fields": [
         { "fieldPath": "is_active", "order": "ASCENDING" },
         { "fieldPath": "name", "order": "ASCENDING" },
         { "fieldPath": "created_at", "order": "ASCENDING" }

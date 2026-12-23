@@ -194,3 +194,8 @@ def test_ai_schema_rejects_invalid_output() -> None:
         AIAdvice.model_validate(_advice(unexpected_field=True))
     with pytest.raises(ValidationError):
         AIAdvice.model_validate({**_advice(), "disclaimer": ""})
+    for field in ("safe_checks", "safety_warnings", "recommended_next_steps"):
+        with pytest.raises(ValidationError):
+            AIAdvice.model_validate(_advice(**{field: ["x" * 1001]}))
+        with pytest.raises(ValidationError):
+            AIAdvice.model_validate(_advice(**{field: ["   "]}))

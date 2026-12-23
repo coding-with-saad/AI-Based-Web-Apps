@@ -69,7 +69,9 @@ def _unavailable() -> ApiError:
     )
 
 
-def _validate_symptoms(symptoms: str) -> str:
+def _validate_symptoms(
+    symptoms: str, *, max_length: int = MAX_SYMPTOMS_LENGTH
+) -> str:
     cleaned = symptoms.strip()
     if not cleaned:
         raise ApiError(
@@ -78,15 +80,15 @@ def _validate_symptoms(symptoms: str) -> str:
             status_code=422,
             details=[{"field": "symptoms", "message": "This field is required."}],
         )
-    if len(cleaned) > MAX_SYMPTOMS_LENGTH:
+    if len(cleaned) > max_length:
         raise ApiError(
             ErrorCode.VALIDATION_ERROR,
-            f"Symptoms must be at most {MAX_SYMPTOMS_LENGTH} characters.",
+            f"Symptoms must be at most {max_length} characters.",
             status_code=422,
             details=[
                 {
                     "field": "symptoms",
-                    "message": f"Must be at most {MAX_SYMPTOMS_LENGTH} characters.",
+                    "message": f"Must be at most {max_length} characters.",
                 }
             ],
         )
@@ -101,6 +103,7 @@ async def generate_diagnosis(
     provider: DiagnosisProvider | None = None,
     timeout_seconds: float | None = None,
     max_retries: int | None = None,
+    max_input_length: int = MAX_SYMPTOMS_LENGTH,
 ) -> DiagnosisOutcome:
     """Generate validated, safety-screened advice or fail safely.
 
@@ -109,7 +112,7 @@ async def generate_diagnosis(
     - If the input itself signals a hazard, a deterministic safety-only response
       is returned instead (clearly marked `ai_generated=False`).
     """
-    cleaned = _validate_symptoms(symptoms)
+    cleaned = _validate_symptoms(symptoms, max_length=max_input_length)
     pre_screen = screen_symptoms(cleaned)
 
     settings = get_settings()

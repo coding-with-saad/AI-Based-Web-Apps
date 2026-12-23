@@ -228,7 +228,8 @@ def test_technician_indexes_match_order_fields() -> None:
         if index.get("collectionGroup") == "technicians"
         and index.get("queryScope") == "COLLECTION"
     ]
-    assert len(technician_indexes) == 3
+    assert len(technician_indexes) == 4
+    shapes = set()
     for index in technician_indexes:
         fields = index["fields"]
         ordered_paths = [field["fieldPath"] for field in fields if "order" in field]
@@ -237,3 +238,28 @@ def test_technician_indexes_match_order_fields() -> None:
             "fieldPath": "created_at",
             "order": "ASCENDING",
         }
+        shapes.add(
+            tuple(
+                (field["fieldPath"], field.get("order"), field.get("arrayConfig"))
+                for field in fields
+            )
+        )
+    assert shapes == {
+        (("name", "ASCENDING", None), ("created_at", "ASCENDING", None)),
+        (
+            ("is_active", "ASCENDING", None),
+            ("name", "ASCENDING", None),
+            ("created_at", "ASCENDING", None),
+        ),
+        (
+            ("service_categories", None, "CONTAINS"),
+            ("name", "ASCENDING", None),
+            ("created_at", "ASCENDING", None),
+        ),
+        (
+            ("is_active", "ASCENDING", None),
+            ("service_categories", None, "CONTAINS"),
+            ("name", "ASCENDING", None),
+            ("created_at", "ASCENDING", None),
+        ),
+    }
