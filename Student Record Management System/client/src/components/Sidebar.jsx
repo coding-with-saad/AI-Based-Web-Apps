@@ -83,7 +83,7 @@ function Sidebar({ open, onClose }) {
 
       <div className="sidebar-footer">
         <p className="mb-1 fw-semibold text-white">Web Technology Lab</p>
-        <p className="mb-0">Assignment 2 &middot; Part 2</p>
+        <p className="mb-0">Assignment 2 &middot; Final</p>
       </div>
     </aside>
   );

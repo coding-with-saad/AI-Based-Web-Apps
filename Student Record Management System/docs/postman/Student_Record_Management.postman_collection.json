@@ -1,0 +1,766 @@
+{
+  "info": {
+    "_postman_id": "b7d4f3c2-6a1e-4c8f-9a55-2f0e8d7c1b10",
+    "name": "Student Record Management System API",
+    "description": "Complete Postman collection for the Student Record Management System backend (Express + MongoDB).\n\nHow to use:\n1. Start the backend (`cd server && npm start`).\n2. Import this collection and `Student_Record_Management.postman_environment.json` into Postman.\n3. Select the environment (top-right dropdown).\n4. Run the requests from top to bottom, or use the Collection Runner.\n\nThe Create request generates a unique roll number with Postman's `{{$timestamp}}` dynamic variable and saves the new `_id` into the `studentId` environment variable. Get by ID, Update and Delete reuse that variable, so run Create first. Every request contains tests for the HTTP status code and response body."
+  },
+  "item": [
+    {
+      "name": "Students CRUD",
+      "item": [
+        {
+          "name": "Add Student (POST /api/students)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "  pm.expect(pm.response.code).to.equal(201);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response reports success with the created student', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.message).to.equal('Student created successfully');",
+                  "  pm.expect(json.data).to.be.an('object');",
+                  "  pm.expect(json.data._id).to.be.a('string');",
+                  "});",
+                  "pm.test('Fields are saved and normalized by the server', function () {",
+                  "  pm.expect(json.data.studentName).to.equal('Demo Postman Student');",
+                  "  pm.expect(json.data.rollNumber).to.equal(pm.variables.replaceIn('{{rollNumber}}').toUpperCase());",
+                  "  pm.expect(json.data.email).to.equal('demo.postman@example.com');",
+                  "  pm.expect(json.data.semester).to.equal(4);",
+                  "});",
+                  "pm.environment.set('studentId', json.data._id);",
+                  "pm.environment.set('createdRollNumber', json.data.rollNumber);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentName\": \"Demo Postman Student\",\n  \"rollNumber\": \"{{rollNumber}}\",\n  \"email\": \"demo.postman@example.com\",\n  \"department\": \"Computer Science\",\n  \"semester\": 4,\n  \"section\": \"A\",\n  \"contactNumber\": \"0300-1112233\",\n  \"address\": \"House 10, Street 2, Islamabad\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Creates a new student. Expected: 201 Created with the saved document (including `_id`, `createdAt`, `updatedAt`). Saves the new id in the `studentId` environment variable."
+          },
+          "response": []
+        },
+        {
+          "name": "Get All Students (GET /api/students)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response contains the students array and count', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.count).to.equal(json.data.length);",
+                  "  pm.expect(json.count).to.be.above(0);",
+                  "});",
+                  "pm.test('Every record has the required fields', function () {",
+                  "  const required = ['studentName', 'rollNumber', 'email', 'department', 'semester', 'section', 'contactNumber', 'address'];",
+                  "  json.data.forEach(function (student) {",
+                  "    required.forEach(function (field) {",
+                  "      pm.expect(student).to.have.property(field);",
+                  "    });",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Returns all students, newest first. Expected: 200 OK with `{ success, count, data: [...] }`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Student by ID (GET /api/students/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "const studentId = pm.environment.get('studentId');",
+                  "pm.test('Returns the requested student', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.data._id).to.equal(studentId);",
+                  "  pm.expect(json.data.studentName).to.be.a('string');",
+                  "  pm.expect(json.data.rollNumber).to.be.a('string');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}"
+              ]
+            },
+            "description": "Fetches one student by MongoDB ObjectId. Uses `{{studentId}}` saved by the Add Student request. Expected: 200 OK with `{ success, data }`."
+          },
+          "response": []
+        },
+        {
+          "name": "Update Student (PUT /api/students/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "const studentId = pm.environment.get('studentId');",
+                  "pm.test('Response confirms the update with new values', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.message).to.equal('Student updated successfully');",
+                  "  pm.expect(json.data._id).to.equal(studentId);",
+                  "  pm.expect(json.data.studentName).to.equal('Demo Postman Student (Updated)');",
+                  "  pm.expect(json.data.email).to.equal('demo.updated@example.com');",
+                  "  pm.expect(json.data.semester).to.equal(6);",
+                  "  pm.expect(json.data.section).to.equal('B');",
+                  "  pm.expect(json.data.address).to.equal('Updated Address, Lahore');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentName\": \"Demo Postman Student (Updated)\",\n  \"email\": \"demo.updated@example.com\",\n  \"semester\": 6,\n  \"section\": \"B\",\n  \"address\": \"Updated Address, Lahore\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}"
+              ]
+            },
+            "description": "Updates only the supplied fields of the student created earlier. Expected: 200 OK with the updated document."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Student (DELETE /api/students/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "const studentId = pm.environment.get('studentId');",
+                  "pm.test('Response confirms the deleted student', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.message).to.equal('Student deleted successfully');",
+                  "  pm.expect(json.data._id).to.equal(studentId);",
+                  "});",
+                  "pm.test('Deleted id is cleared from the environment', function () {",
+                  "  pm.environment.set('deletedStudentId', studentId);",
+                  "  pm.environment.unset('studentId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{studentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{studentId}}"
+              ]
+            },
+            "description": "Deletes the student created and updated by the earlier requests. Expected: 200 OK with the deleted document as `data`."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Deleted Student - 404 (GET /api/students/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response explains the record no longer exists', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.equal('Student not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{deletedStudentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{deletedStudentId}}"
+              ]
+            },
+            "description": "Verifies the delete really removed the record from MongoDB. Expected: 404 Not Found with `{ success: false, message: 'Student not found' }`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Search",
+      "item": [
+        {
+          "name": "Search by Name (GET /api/students/search?name=Ali)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Returns students whose name matches \"Ali\" (case-insensitive)', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.count).to.equal(json.data.length);",
+                  "  pm.expect(json.count).to.be.above(0);",
+                  "  json.data.forEach(function (student) {",
+                  "    pm.expect(student.studentName.toLowerCase()).to.include('ali');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/search?name={{searchName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "name",
+                  "value": "{{searchName}}",
+                  "description": "Case-insensitive partial match on studentName (default value: Ali)"
+                }
+              ]
+            },
+            "description": "Searches by student name. Expected: 200 OK with matching records (for the seeded data, \"Ali\" returns Ali Hassan)."
+          },
+          "response": []
+        },
+        {
+          "name": "Search by Roll Number (GET /api/students/search?rollNumber=FA22)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.expect(pm.response.code).to.equal(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "const rollNumber = pm.environment.get('searchRollNumber');",
+                  "pm.test('Returns students whose roll number matches the query (case-insensitive)', function () {",
+                  "  pm.expect(json.success).to.be.true;",
+                  "  pm.expect(json.data).to.be.an('array');",
+                  "  pm.expect(json.count).to.equal(json.data.length);",
+                  "  pm.expect(json.count).to.be.above(0);",
+                  "  json.data.forEach(function (student) {",
+                  "    pm.expect(student.rollNumber.toLowerCase()).to.include(rollNumber.toLowerCase());",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/search?rollNumber={{searchRollNumber}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "rollNumber",
+                  "value": "{{searchRollNumber}}",
+                  "description": "Case-insensitive partial match on rollNumber (default value: FA22)"
+                }
+              ]
+            },
+            "description": "Searches by roll number. The backend query parameter is `rollNumber` (not `roll`). Expected: 200 OK with matching records (for the seeded data, \"FA22\" returns the FA22 batch records)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Validation & Error Handling",
+      "item": [
+        {
+          "name": "Duplicate Roll Number - 409 (POST /api/students)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 409 Conflict', function () {",
+                  "  pm.expect(pm.response.code).to.equal(409);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response explains the roll number is already used', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.include('already exists');",
+                  "  pm.expect(json.errors.rollNumber).to.include('already in use');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentName\": \"Duplicate Roll Student\",\n  \"rollNumber\": \"{{duplicateRollNumber}}\",\n  \"email\": \"duplicate.roll@example.com\",\n  \"department\": \"Computer Science\",\n  \"semester\": 2,\n  \"section\": \"A\",\n  \"contactNumber\": \"0300-2223344\",\n  \"address\": \"House 1, Test Street, Islamabad\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Tries to create a student with an existing roll number (default `FA22-BCS-001` from the seed data). The MongoDB unique index rejects it. Expected: 409 Conflict."
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid Email - 400 (POST /api/students)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response explains the email is invalid', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.equal('Validation failed');",
+                  "  pm.expect(json.errors.email).to.equal('Please provide a valid email address');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentName\": \"Invalid Email Student\",\n  \"rollNumber\": \"SP25-CS-INVALID-EMAIL\",\n  \"email\": \"not-an-email\",\n  \"department\": \"Computer Science\",\n  \"semester\": 2,\n  \"section\": \"A\",\n  \"contactNumber\": \"0300-3334455\",\n  \"address\": \"House 2, Test Street, Islamabad\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Sends an invalid email address. Expected: 400 Bad Request with a field-level message for `email`."
+          },
+          "response": []
+        },
+        {
+          "name": "Missing Required Fields - 400 (POST /api/students)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response lists all required fields', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.equal('Validation failed');",
+                  "  ['studentName', 'rollNumber', 'email', 'department', 'semester', 'section', 'contactNumber', 'address'].forEach(function (field) {",
+                  "    pm.expect(json.errors[field]).to.be.a('string');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentName\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Sends an empty student name and no other fields. Expected: 400 Bad Request with per-field validation messages."
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid Semester - 400 (POST /api/students)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response explains the semester must be 1-8', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.errors.semester).to.include('between 1 and 8');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentName\": \"Invalid Semester Student\",\n  \"rollNumber\": \"SP25-CS-INVALID-SEM\",\n  \"email\": \"invalid.semester@example.com\",\n  \"department\": \"Computer Science\",\n  \"semester\": 9,\n  \"section\": \"A\",\n  \"contactNumber\": \"0300-4445566\",\n  \"address\": \"House 3, Test Street, Islamabad\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/students",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students"
+              ]
+            },
+            "description": "Sends semester 9 (outside 1-8). Expected: 400 Bad Request with a message for `semester`."
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid Student ID - 400 (GET /api/students/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response explains the id is not a valid ObjectId', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.include('not a valid MongoDB ObjectId');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/not-a-valid-id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "not-a-valid-id"
+              ]
+            },
+            "description": "Uses a malformed id. Expected: 400 Bad Request (validated before any database query)."
+          },
+          "response": []
+        },
+        {
+          "name": "Non-existing Student - 404 (GET /api/students/:id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response explains the student was not found', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.equal('Student not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/{{missingStudentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "{{missingStudentId}}"
+              ]
+            },
+            "description": "Uses a valid ObjectId that does not exist in the database (default `66b7f0c2a1b2c3d4e5f6a7b8`). Expected: 404 Not Found."
+          },
+          "response": []
+        },
+        {
+          "name": "Missing Search Query - 400 (GET /api/students/search)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.expect(pm.response.code).to.equal(400);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Response asks for a name or rollNumber parameter', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.include('name');",
+                  "  pm.expect(json.message).to.include('rollNumber');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/students/search",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "students",
+                "search"
+              ]
+            },
+            "description": "Calls search without any query parameter. Expected: 400 Bad Request."
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown Route - 404 (GET /api/unknown)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 Not Found', function () {",
+                  "  pm.expect(pm.response.code).to.equal(404);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.test('Unknown routes return JSON', function () {",
+                  "  pm.expect(json.success).to.be.false;",
+                  "  pm.expect(json.message).to.equal('The requested route was not found');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/unknown",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "unknown"
+              ]
+            },
+            "description": "Verifies unknown routes return a JSON 404 instead of an HTML error page. Expected: 404 Not Found."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api"
+    }
+  ]
+}

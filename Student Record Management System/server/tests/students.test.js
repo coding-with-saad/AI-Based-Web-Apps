@@ -175,6 +175,17 @@ test('POST /api/students returns validation errors for a missing or invalid body
   assert.ok(invalid.body.errors.rollNumber);
   assert.ok(invalid.body.errors.contactNumber);
   assert.equal(await Student.countDocuments(), 0);
+
+  const castError = await request(
+    'POST',
+    '',
+    validStudent({
+      semester: 'not-a-number',
+    })
+  );
+  assert.equal(castError.status, 400);
+  assert.equal(castError.body.message, 'Validation failed');
+  assert.match(castError.body.errors.semester, /valid number/i);
 });
 
 test('POST /api/students rejects malformed JSON with a clean 400 response', async () => {

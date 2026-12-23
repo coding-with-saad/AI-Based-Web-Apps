@@ -40,7 +40,14 @@ export const errorHandler = (error, req, res, next) => {
   if (error instanceof mongoose.Error.ValidationError) {
     const errors = {};
     for (const [field, detail] of Object.entries(error.errors)) {
-      errors[field] = detail.message;
+      // A CastError wrapped inside a ValidationError (for example a text value
+      // sent for the numeric "semester" field) gets a clean, readable message.
+      if (detail.name === 'CastError' && detail.kind === 'Number') {
+        const fieldLabel = field.charAt(0).toUpperCase() + field.slice(1);
+        errors[field] = `${fieldLabel} must be a valid number`;
+      } else {
+        errors[field] = detail.message;
+      }
     }
 
     return res.status(400).json({
@@ -53,6 +60,19 @@ export const errorHandler = (error, req, res, next) => {
   // 3. Invalid ObjectId or other casting error (defence in depth: the route
   // middleware already checks ":id", this also covers body fields).
   if (error instanceof mongoose.Error.CastError) {
+    // Numeric fields (semester) get a validation-style message instead of the
+    // raw Mongoose cast details.
+    if (error.kind === 'Number') {
+      const fieldLabel = error.path ? error.path.charAt(0).toUpperCase() + error.path.slice(1) : 'Value';
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: {
+          [error.path]: `${fieldLabel} must be a valid number`,
+        },
+      });
+    }
+
     return res.status(400).json({
       success: false,
       message: `Invalid value for ${error.path}`,
