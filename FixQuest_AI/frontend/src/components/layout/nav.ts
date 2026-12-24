@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Bell,
   CalendarCheck2,
   LayoutDashboard,
   MessagesSquare,
@@ -66,6 +67,12 @@ export const navGroups: NavGroup[] = [
         icon: ShieldCheck,
         description: "Coverage dates and documents.",
       },
+      {
+        label: "Notifications",
+        to: "/app/notifications",
+        icon: Bell,
+        description: "In-app maintenance and warranty reminders.",
+      },
     ],
   },
   {
@@ -105,6 +112,7 @@ export const pageTitles: Array<{ match: string; title: string }> = [
   { match: "/app/conversations", title: "Conversations" },
   { match: "/app/maintenance", title: "Maintenance" },
   { match: "/app/warranties", title: "Warranties" },
+  { match: "/app/notifications", title: "Notifications" },
   { match: "/app/technicians", title: "Technicians" },
   { match: "/app/profile", title: "Profile" },
   { match: "/app/admin", title: "Admin" },

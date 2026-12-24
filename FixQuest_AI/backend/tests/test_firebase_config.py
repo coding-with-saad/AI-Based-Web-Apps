@@ -219,6 +219,37 @@ def test_firestore_emulator_with_real_auth_keeps_credentials(monkeypatch) -> Non
     assert not os.environ.get("FIREBASE_AUTH_EMULATOR_HOST")
 
 
+def test_firestore_indexes_remove_rejected_appliance_group_and_need_no_notification_composites() -> None:
+    indexes_path = Path(__file__).resolve().parents[2] / "firestore.indexes.json"
+    data = json.loads(indexes_path.read_text(encoding="utf-8"))
+    indexes = data["indexes"]
+
+    assert not [
+        index
+        for index in indexes
+        if index.get("collectionGroup") == "appliances"
+        and index.get("queryScope") == "COLLECTION_GROUP"
+    ]
+    assert not [
+        index
+        for index in indexes
+        if index.get("collectionGroup") == "appliances"
+        and [field.get("fieldPath") for field in index.get("fields", [])]
+        == ["status"]
+    ]
+    # Notifications are read from owner subcollections with single-field
+    # filters/order (is_read, created_at, dedup_key), covered by Firestore's
+    # automatic single-field indexes; no composite index is required.
+    assert not [
+        index
+        for index in indexes
+        if index.get("collectionGroup") == "notifications"
+    ]
+    for index in indexes:
+        assert index["queryScope"] in {"COLLECTION", "COLLECTION_GROUP"}
+        assert index["fields"]
+
+
 def test_technician_indexes_match_order_fields() -> None:
     indexes_path = Path(__file__).resolve().parents[2] / "firestore.indexes.json"
     data = json.loads(indexes_path.read_text(encoding="utf-8"))

@@ -36,6 +36,8 @@
 | `verification_status` | `unverified`, `pending`, `verified` (admin-recorded directory state) |
 | `feedback_review_status` | `pending`, `approved`, `rejected` |
 | `diagnosis_status` | `completed`, `failed` |
+| `notification_type` | `maintenance_due`, `overdue_maintenance`, `warranty_expiry` |
+| `notification_source_type` | `maintenance_task`, `warranty` |
 
 ## 3. Collections
 
@@ -253,6 +255,36 @@ Indexes:
 - `{ actor_id: 1, created_at: -1 }`
 
 Never log secrets, tokens, passwords, or full request bodies.
+
+### 3.9 `notifications`
+| Field | Type | Rules |
+| --- | --- | --- |
+| `_id` | ObjectId | PK |
+| `owner_id` | ObjectId | required → `users._id` |
+| `type` | string | enum `notification_type` |
+| `title` | string | generated reminder title |
+| `message` | string | generated reminder text |
+| `source_type` | string | enum `notification_source_type` |
+| `source_id` | string | source maintenance task or warranty id |
+| `dedup_key` | string | idempotency key; unique per owner, e.g. `maintenance:{id}:due_7d` |
+| `is_read` | bool | default `false` |
+| `read_at` | datetime UTC? | server-set on first read; preserved on repeated reads |
+| `created_at` | datetime UTC | set on insert |
+| `updated_at` | datetime UTC | set on read/update |
+
+Indexes:
+- `{ owner_id: 1, dedup_key: 1 }` unique
+- `{ owner_id: 1, created_at: -1 }`
+- `{ owner_id: 1, is_read: 1 }`
+
+Notes: notifications are generated lazily on authenticated notification
+requests (no scheduler) and inserted idempotently per owner + `dedup_key`.
+Eligibility: overdue pending maintenance, pending maintenance due within 7 days
+(inclusive), and warranties with derived status `expiring_soon` within 30 days.
+Deleted records, pending-ineligible statuses, deleted/retired linked
+appliances, expired warranties, and `not_started` warranties produce no new
+reminders. Deleted tasks/warranties do not remove existing notifications.
+Notifications are in-app only; no email/SMS/push delivery is implemented.
 
 ## 4. AI response embed schema (`diagnoses.ai_response`)
 

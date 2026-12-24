@@ -1,6 +1,6 @@
 # FixQuest AI — Known Issues and Limitations
 
-Last updated: 2026-12-17 (Phase 5). Nothing here is hidden by the UI; each item
+Last updated: 2026-12-24 (Phase 6). Nothing here is hidden by the UI; each item
 is either documented behavior or an unresolved limitation.
 
 ## Security / infrastructure
@@ -43,7 +43,11 @@ is either documented behavior or an unresolved limitation.
 ## Features / product
 
 14. **Warranty documents are metadata only.** No uploads or secure file storage.
-15. **No email/push/SMS reminders.** Maintenance due indicators are in-app only.
+15. **No email, SMS, or push delivery.** Notifications are in-app only. Eligible
+    reminders are generated lazily and idempotently during authenticated
+    notification requests (no background scheduler), so new reminders appear
+    only after the app calls a notification endpoint. Existing notifications
+    remain after the source task or warranty is soft-deleted.
 16. **No technician booking or pricing.** The directory is informational.
 17. **AI requires configuration.** Without a provider key the API returns
     `503 AI_UNAVAILABLE` (hazardous input may still get safety-only guidance).
@@ -58,10 +62,16 @@ is either documented behavior or an unresolved limitation.
 21. No screen-reader testing or automated axe conformance run.
 22. No Lighthouse/load/penetration testing.
 23. No production deployment or post-deploy smoke test.
+24. Firestore index/rules deployment was not performed in Phase 6. The rejected
+    single-field `appliances/status/COLLECTION_GROUP` entry was removed from
+    `firestore.indexes.json` and local config tests pass; no notification
+    composite indexes are required because notification queries are
+    single-field within each owner subcollection.
 
 ## Performance notes
 
-- Main frontend bundle: 422.16 KB (130.84 KB gzip) after route-level code
-  splitting; no Vite chunk-size warning.
+- Main frontend bundle: 425.63 KB (131.85 KB gzip) after route-level code
+  splitting; no Vite chunk-size warning. The Notification center is a separate
+  lazy route chunk (6.06 KB / 2.41 KB gzip).
 - Firestore lists use count aggregation and pushed-down pagination where safe;
   Python-side filtering remains for search and soft-delete semantics.

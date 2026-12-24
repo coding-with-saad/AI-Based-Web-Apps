@@ -24,6 +24,7 @@ from app.db.collections import (
     USERS,
     WARRANTIES,
     CONVERSATIONS,
+    NOTIFICATIONS,
 )
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,21 @@ INDEX_SPECS: dict[str, list[IndexModel]] = {
         IndexModel(
             [("owner_id", ASCENDING), ("created_at", ASCENDING)],
             name="conversations_owner_created",
+        ),
+    ],
+    NOTIFICATIONS: [
+        IndexModel(
+            [("owner_id", ASCENDING), ("dedup_key", ASCENDING)],
+            unique=True,
+            name="uniq_notifications_owner_dedup",
+        ),
+        IndexModel(
+            [("owner_id", ASCENDING), ("created_at", DESCENDING)],
+            name="notifications_owner_created",
+        ),
+        IndexModel(
+            [("owner_id", ASCENDING), ("is_read", ASCENDING)],
+            name="notifications_owner_read",
         ),
     ],
 }

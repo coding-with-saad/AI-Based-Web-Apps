@@ -14,6 +14,11 @@ export type Recurrence = "none" | "monthly" | "quarterly" | "semi_annual" | "ann
 export type WarrantyStatus = "active" | "expiring_soon" | "expired" | "not_started";
 export type VerificationStatus = "unverified" | "pending" | "verified";
 export type ReviewStatus = "pending" | "approved" | "rejected";
+export type NotificationType =
+  | "maintenance_due"
+  | "overdue_maintenance"
+  | "warranty_expiry";
+export type NotificationSourceType = "maintenance_task" | "warranty";
 
 export interface Page<T> {
   items: T[];
@@ -240,6 +245,34 @@ export interface AuditLog {
   target_id: string | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  source_type: NotificationSourceType;
+  source_id: string;
+  dedup_key: string;
+  is_read: boolean;
+  read_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UnreadCountResponse {
+  unread_count: number;
+}
+
+export interface MarkAllReadResponse {
+  updated: number;
+  unread_count: number;
+}
+
+export interface GenerateRemindersResponse {
+  created: number;
+  unread_count: number;
 }
 
 export interface AdminStats {

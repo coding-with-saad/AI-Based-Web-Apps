@@ -41,6 +41,26 @@ def test_ensure_indexes_creates_all_specs() -> None:
     assert "uniq_users_email" in db[USERS].indexes
     assert db[USERS].indexes["uniq_users_email"]["unique"] is True
 
+    notification_indexes = db["notifications"].indexes
+    assert set(notification_indexes) == {
+        "uniq_notifications_owner_dedup",
+        "notifications_owner_created",
+        "notifications_owner_read",
+    }
+    assert notification_indexes["uniq_notifications_owner_dedup"]["unique"] is True
+    assert notification_indexes["uniq_notifications_owner_dedup"]["key"] == {
+        "owner_id": 1,
+        "dedup_key": 1,
+    }
+    assert notification_indexes["notifications_owner_created"]["key"] == {
+        "owner_id": 1,
+        "created_at": -1,
+    }
+    assert notification_indexes["notifications_owner_read"]["key"] == {
+        "owner_id": 1,
+        "is_read": 1,
+    }
+
 
 def test_ensure_indexes_is_idempotent() -> None:
     db = FakeDatabase()

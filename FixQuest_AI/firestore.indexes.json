@@ -51,11 +51,6 @@
       ]
     },
     {
-      "collectionGroup": "appliances",
-      "queryScope": "COLLECTION_GROUP",
-      "fields": [{ "fieldPath": "status", "order": "ASCENDING" }]
-    },
-    {
       "collectionGroup": "diagnoses",
       "queryScope": "COLLECTION",
       "fields": [

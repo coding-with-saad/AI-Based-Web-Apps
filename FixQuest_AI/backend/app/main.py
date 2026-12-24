@@ -29,6 +29,7 @@ from app.routes import (
     diagnoses,
     health,
     maintenance,
+    notifications,
     technicians,
     warranties,
 )
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations.router, prefix=settings.api_v1_prefix)
     app.include_router(maintenance.router, prefix=settings.api_v1_prefix)
     app.include_router(warranties.router, prefix=settings.api_v1_prefix)
+    app.include_router(notifications.router, prefix=settings.api_v1_prefix)
     app.include_router(technicians.public_router, prefix=settings.api_v1_prefix)
     app.include_router(technicians.admin_router, prefix=settings.api_v1_prefix)
     app.include_router(admin.router, prefix=settings.api_v1_prefix)
@@ -129,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations.router, prefix="/api")
     app.include_router(maintenance.router, prefix="/api")
     app.include_router(warranties.router, prefix="/api")
+    app.include_router(notifications.router, prefix="/api")
     app.include_router(technicians.public_router, prefix="/api")
     app.include_router(technicians.admin_router, prefix="/api")
     app.include_router(admin.router, prefix="/api")

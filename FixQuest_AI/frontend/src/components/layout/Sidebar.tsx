@@ -2,6 +2,7 @@ import { NavLink } from "react-router-dom";
 import { Sparkles } from "lucide-react";
 
 import { useAuth } from "../../lib/auth/AuthContext";
+import { useNotificationCenter } from "../../lib/notifications/NotificationCenterContext";
 import { cn } from "../../lib/utils/cn";
 import { navGroups } from "./nav";
 
@@ -11,6 +12,7 @@ interface SidebarProps {
 
 export function Sidebar({ onNavigate }: SidebarProps) {
   const { isAdmin } = useAuth();
+  const { unreadCount } = useNotificationCenter();
   const visibleGroups = navGroups
     .map((group) => ({
       ...group,
@@ -69,7 +71,15 @@ export function Sidebar({ onNavigate }: SidebarProps) {
                               isActive ? "text-brand" : "text-muted",
                             )}
                           />
-                          <span>{item.label}</span>
+                          <span className="flex-1">{item.label}</span>
+                          {item.to === "/app/notifications" && unreadCount > 0 ? (
+                            <span
+                              className="rounded-full bg-brand px-1.5 py-0.5 text-[0.65rem] font-semibold leading-none text-white"
+                              aria-label={`${unreadCount} unread notifications`}
+                            >
+                              {unreadCount > 99 ? "99+" : unreadCount}
+                            </span>
+                          ) : null}
                         </>
                       )}
                     </NavLink>

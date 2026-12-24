@@ -12,6 +12,7 @@ import {
   RotateCcw,
   SearchX,
   SkipForward,
+  Trash2,
 } from "lucide-react";
 
 import { categoryLabel } from "../components/appliances/applianceMeta";
@@ -92,6 +93,9 @@ export function MaintenancePage() {
   const [actionType, setActionType] = useState<ActionType>("complete");
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<MaintenanceTask | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -242,6 +246,39 @@ export function MaintenancePage() {
     setActionTarget(task);
     setActionType(type);
     setActionError(null);
+  };
+
+  const requestDelete = (task: MaintenanceTask) => {
+    setDeleteTarget(task);
+    setDeleteError(null);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) {
+      return;
+    }
+    setDeleteLoading(true);
+    setDeleteError(null);
+    try {
+      await maintenanceApi.remove(deleteTarget.id);
+      toast({
+        title: "Task deleted",
+        description: "The maintenance task was removed from your plan.",
+        variant: "success",
+      });
+      setDeleteTarget(null);
+      if (items.length === 1 && page > 1) {
+        setPage((current) => Math.max(1, current - 1));
+      } else {
+        refresh();
+      }
+    } catch (cause) {
+      setDeleteError(
+        messageOf(cause, "Unable to delete this task. Please try again."),
+      );
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
   const confirmAction = async () => {
@@ -591,6 +628,16 @@ export function MaintenancePage() {
                       <Pencil aria-hidden="true" className="size-4" />
                       Edit
                     </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="text-danger hover:border-danger/40 hover:bg-danger-soft/40"
+                      onClick={() => requestDelete(task)}
+                      aria-label={`Delete ${task.title}`}
+                    >
+                      <Trash2 aria-hidden="true" className="size-4" />
+                      Delete
+                    </Button>
                   </div>
                 </div>
               </Card>
@@ -648,6 +695,28 @@ export function MaintenancePage() {
         error={actionError}
       >
         <p>{actionCopy[actionType].body}</p>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => {
+          if (!deleteLoading) {
+            setDeleteTarget(null);
+          }
+        }}
+        onConfirm={confirmDelete}
+        title="Delete this maintenance task?"
+        description={deleteTarget?.title}
+        confirmLabel="Delete task"
+        variant="danger"
+        loading={deleteLoading}
+        error={deleteError}
+      >
+        <p>
+          This removes the task from your maintenance plan and history. Any
+          existing in-app reminder for it remains in your notifications as a
+          historical record; deleted tasks do not generate new reminders.
+        </p>
       </ConfirmDialog>
     </div>
   );

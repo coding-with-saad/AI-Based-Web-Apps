@@ -76,6 +76,11 @@ const NewDiagnosisPage = lazy(() =>
     default: module.NewDiagnosisPage,
   })),
 );
+const NotificationsPage = lazy(() =>
+  import("./pages/NotificationsPage").then((module) => ({
+    default: module.NotificationsPage,
+  })),
+);
 const ProfilePage = lazy(() =>
   import("./pages/AccountPages").then((module) => ({
     default: module.ProfilePage,
@@ -166,6 +171,7 @@ export function AppRoutes() {
           <Route path="maintenance" element={<MaintenancePage />} />
           <Route path="warranties" element={<WarrantiesPage />} />
           <Route path="warranties/:id" element={<WarrantyDetailPage />} />
+          <Route path="notifications" element={<NotificationsPage />} />
           <Route path="technicians" element={<TechniciansPage />} />
           <Route path="profile" element={<ProfilePage />} />
           <Route

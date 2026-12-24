@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ interface MaintenanceApiOptions {
   tasks?: MaintenanceTask[];
   listError?: boolean;
   completeConflict?: boolean;
+  deleteError?: boolean;
 }
 
 function stubMaintenanceApi(options: MaintenanceApiOptions = {}) {
@@ -109,6 +110,21 @@ function stubMaintenanceApi(options: MaintenanceApiOptions = {}) {
       }
 
       const taskMatch = /\/v1\/maintenance\/([^/]+)$/.exec(path);
+      if (taskMatch && method === "DELETE") {
+        if (options.deleteError) {
+          return errorResponse(
+            "Unable to delete maintenance task right now.",
+            500,
+            "INTERNAL_ERROR",
+          );
+        }
+        const index = tasks.findIndex((item) => item.id === taskMatch[1]);
+        if (index === -1) {
+          return errorResponse("Maintenance task not found.", 404, "NOT_FOUND");
+        }
+        tasks = tasks.filter((item) => item.id !== taskMatch[1]);
+        return new Response(null, { status: 204 });
+      }
       if (taskMatch && method === "PUT") {
         const task = tasks.find((item) => item.id === taskMatch[1]);
         if (!task) {
@@ -306,6 +322,89 @@ describe("maintenance planner", () => {
       recurrence: "semi_annual",
       appliance_id: null,
     });
+  });
+
+  it("deletes a task after confirmation and refreshes the list", async () => {
+    const fetchMock = stubMaintenanceApi({
+      tasks: [
+        maintenanceFixture({
+          id: "task-open",
+          title: "Clean the AC filter",
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderApp("/app/maintenance");
+
+    await screen.findByText("Clean the AC filter");
+    await user.click(
+      screen.getByRole("button", { name: "Delete Clean the AC filter" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Delete this maintenance task?",
+    });
+    expect(within(dialog).getByText("Clean the AC filter")).toBeInTheDocument();
+    const listCallsBefore = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input).includes("/v1/maintenance?") &&
+        (init?.method ?? "GET") === "GET",
+    ).length;
+
+    await user.click(within(dialog).getByRole("button", { name: "Delete task" }));
+
+    expect(await screen.findByText("Task deleted")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input).endsWith("/v1/maintenance/task-open") &&
+          init?.method === "DELETE",
+      ),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([input, init]) =>
+            String(input).includes("/v1/maintenance?") &&
+            (init?.method ?? "GET") === "GET",
+        ).length,
+      ).toBeGreaterThan(listCallsBefore);
+    });
+    expect(await screen.findByText("No maintenance tasks yet")).toBeInTheDocument();
+  });
+
+  it("keeps the delete dialog open with an actionable error", async () => {
+    stubMaintenanceApi({
+      tasks: [
+        maintenanceFixture({
+          id: "task-open",
+          title: "Clean the AC filter",
+        }),
+      ],
+      deleteError: true,
+    });
+    const user = userEvent.setup();
+    renderApp("/app/maintenance");
+
+    await screen.findByText("Clean the AC filter");
+    await user.click(
+      screen.getByRole("button", { name: "Delete Clean the AC filter" }),
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Delete this maintenance task?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Delete task" }));
+
+    expect(
+      await within(dialog).findByText(
+        "Unable to delete maintenance task right now.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Delete this maintenance task?" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Clean the AC filter").length,
+    ).toBeGreaterThan(0);
   });
 
   it("shows an empty plot and a retryable load error", async () => {

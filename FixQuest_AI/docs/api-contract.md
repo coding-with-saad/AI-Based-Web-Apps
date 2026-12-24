@@ -446,6 +446,75 @@ Soft-deletes the owner's warranty (record retained, hidden from list/detail).
 > metadata is stored; there is no upload/download endpoint and no insecure file
 > handling.
 
+## 9.1 In-app notifications (owner-scoped, in-app only)
+
+> In-app only. No email, SMS, or push delivery exists, and no background
+> scheduler runs. Eligible reminders are generated lazily and idempotently
+> during authenticated notification requests.
+
+Enums: `notification_type`: `maintenance_due`,
+`overdue_maintenance`, `warranty_expiry`; `notification_source_type`:
+`maintenance_task`, `warranty`.
+
+Notification object:
+```json
+{
+  "id": "64f100000000000000000010",
+  "type": "maintenance_due",
+  "title": "Maintenance due soon",
+  "message": "\"Clean filter\" is due in 3 days (2026-06-20).",
+  "source_type": "maintenance_task",
+  "source_id": "64f100000000000000000004",
+  "dedup_key": "maintenance:64f100000000000000000004:due_7d",
+  "is_read": false,
+  "read_at": null,
+  "created_at": "2026-06-17T10:00:00Z",
+  "updated_at": "2026-06-17T10:00:00Z"
+}
+```
+
+Eligibility and deduplication:
+- `overdue_maintenance`: `pending` maintenance task with `due_date < today`;
+  dedup key `maintenance:{task_id}:overdue`.
+- `maintenance_due`: `pending` maintenance task with `0 <= days_until_due <= 7`;
+  dedup key `maintenance:{task_id}:due_7d`.
+- `warranty_expiry`: warranty with derived status `expiring_soon` (expires
+  today or within 30 days); dedup key `warranty:{warranty_id}:expiry_30d`.
+- Soft-deleted tasks/warranties, non-pending tasks (completed/skipped),
+  deleted/retired linked appliances, expired warranties, and `not_started`
+  warranties are skipped. Unlinked tasks/warranties remain eligible.
+- Duplicate generation for the same owner + dedup key is a no-op, including
+  under concurrent requests.
+
+### `GET /api/notifications` — auth
+Query: `page`, `page_size`. Paginated newest first. Triggers reminder
+generation for the caller before listing. Response `200`: paginated
+notifications envelope.
+
+### `GET /api/notifications/unread-count` — auth
+Triggers reminder generation, then returns `200`:
+```json
+{ "unread_count": 2 }
+```
+
+### `POST /api/notifications/generate` — auth
+Explicitly triggers reminder generation (idempotent) and returns `200`:
+```json
+{ "created": 1, "unread_count": 3 }
+```
+
+### `POST /api/notifications/{id}/read` — auth
+Marks one owned notification read. Idempotent: re-reading preserves the
+original `read_at`. Returns `200` with the notification object;
+invalid/unknown/foreign ids → `404`.
+
+### `POST /api/notifications/read-all` — auth
+Marks all owned unread notifications read. Returns `200`:
+```json
+{ "updated": 2, "unread_count": 0 }
+```
+Repeating the call returns `{ "updated": 0, "unread_count": 0 }`.
+
 ## 10. Technician directory (informational)
 
 > Not a marketplace. No bookings, availability, prices, ratings, or
@@ -563,6 +632,7 @@ availability, or price. The admin API cannot set `is_demo`.
 | feedback | | ✓ | | ✓ | | ✓ | ✓ | ✓ | |
 | maintenance | ✓ | ✓ | ✓ | ✓ | | ✓ | | ✓ | |
 | warranties | ✓ | ✓ | ✓ | ✓ | | ✓ | | ✓ | |
+| notifications | yes | | | yes | | yes | | yes | |
 | technicians | ✓ | ✓ | | ✓ | ✓ | ✓ | | ✓ | |
 | admin | ✓ | ✓ | | ✓ | ✓ | ✓ | ✓ | ✓ | |
 

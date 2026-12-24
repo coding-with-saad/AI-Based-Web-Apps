@@ -586,6 +586,117 @@ class FirestoreWarrantyRepository(_BaseFirestoreRepository):
         return True
 
 
+class FirestoreNotificationRepository(_BaseFirestoreRepository):
+    """Owner-scoped notifications with transactional dedup-key uniqueness."""
+
+    def create_if_absent(
+        self, owner_id: ObjectId, data: dict[str, Any]
+    ) -> tuple[dict[str, Any], bool]:
+        path = _user_path(owner_id, "notifications")
+        dedup_key = str(data["dedup_key"])
+        key = _backup_key("notifications_dedup", str(owner_id), dedup_key)
+        now = utcnow()
+        document = {
+            **to_storage(data),
+            "owner_id": str(owner_id),
+            "is_read": False,
+            "read_at": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+        doc_id = _new_id()
+
+        def _create(tx):
+            existing_key = tx.get("unique_keys", key)
+            if existing_key is not None:
+                existing_id = str(existing_key.get("value", ""))
+                current = tx.get(path, existing_id) if existing_id else None
+                if current is not None:
+                    return from_storage(current), False
+            matches = tx.query(
+                path, filters=[("dedup_key", "==", dedup_key)], limit=1
+            )
+            if matches:
+                tx.set(
+                    "unique_keys",
+                    key,
+                    {"value": str(matches[0]["_id"])},
+                )
+                return from_storage(matches[0]), False
+            tx.set("unique_keys", key, {"value": doc_id})
+            tx.set(path, doc_id, document)
+            return from_storage({**document, "_id": doc_id}), True
+
+        return self.backend.run_transaction(_create)
+
+    def list_by_owner(
+        self, owner_id: ObjectId, *, skip: int, limit: int
+    ) -> tuple[list[dict[str, Any]], int]:
+        path = _user_path(owner_id, "notifications")
+        total = self.backend.count(path)
+        documents = [
+            from_storage(doc)
+            for doc in self.backend.query(
+                path,
+                order=[Order("created_at", True)],
+                offset=max(skip, 0),
+                limit=max(limit, 1),
+            )
+        ]
+        return documents, total
+
+    def count_unread(self, owner_id: ObjectId) -> int:
+        return self.backend.count(
+            _user_path(owner_id, "notifications"),
+            filters=[("is_read", "==", False)],
+        )
+
+    def mark_read(
+        self, owner_id: ObjectId, notification_id: ObjectId
+    ) -> dict[str, Any] | None:
+        path = _user_path(owner_id, "notifications")
+        target_id = str(notification_id)
+
+        def _mark(tx):
+            current = tx.get(path, target_id)
+            if current is None:
+                return None
+            if current.get("is_read"):
+                return from_storage(current)
+            now = utcnow()
+            tx.update(
+                path,
+                target_id,
+                {"is_read": True, "read_at": now, "updated_at": now},
+            )
+            return from_storage(
+                {
+                    **current,
+                    "is_read": True,
+                    "read_at": now,
+                    "updated_at": now,
+                }
+            )
+
+        return self.backend.run_transaction(_mark)
+
+    def mark_all_read(self, owner_id: ObjectId) -> int:
+        path = _user_path(owner_id, "notifications")
+
+        def _mark_all(tx) -> int:
+            unread = tx.query(path, filters=[("is_read", "==", False)])
+            now = utcnow()
+            for document in unread:
+                tx.update(
+                    path,
+                    str(document["_id"]),
+                    {"is_read": True, "read_at": now, "updated_at": now},
+                )
+            return len(unread)
+
+        return self.backend.run_transaction(_mark_all)
+
+
 # ---------------------------------------------------------------------------
 # Shared collections
 # ---------------------------------------------------------------------------

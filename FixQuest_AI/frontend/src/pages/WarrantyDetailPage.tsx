@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   CalendarDays,
   FileText,
   Pencil,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
 import { Alert } from "../components/ui/Alert";
 import { Button, buttonClasses } from "../components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/Card";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { SkeletonCard } from "../components/ui/Skeleton";
+import { useToast } from "../components/ui/Toast";
 import { WarrantyFormDialog } from "../components/warranties/WarrantyFormDialog";
 import {
   WarrantyStatusBadge,
@@ -68,6 +71,8 @@ function DetailRow({
 
 export function WarrantyDetailPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const { toast } = useToast();
   const [warranty, setWarranty] = useState<Warranty | null>(null);
   const [appliances, setAppliances] = useState<Appliance[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,6 +80,9 @@ export function WarrantyDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -139,6 +147,35 @@ export function WarrantyDetailPage() {
     setReloadKey((current) => current + 1);
   }, []);
 
+  const openDelete = () => {
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    if (!warranty) {
+      return;
+    }
+    setDeleteLoading(true);
+    setDeleteError(null);
+    try {
+      await warrantiesApi.remove(warranty.id);
+      toast({
+        title: "Warranty deleted",
+        description: "The warranty was removed from your records.",
+        variant: "success",
+      });
+      setDeleteOpen(false);
+      navigate("/app/warranties", { replace: true });
+    } catch (cause) {
+      setDeleteError(
+        messageOf(cause, "Unable to delete this warranty. Please try again."),
+      );
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <Link
@@ -183,10 +220,20 @@ export function WarrantyDetailPage() {
             title={warranty.provider_name}
             description={warrantyExpiryLabel(warranty)}
             actions={
-              <Button variant="secondary" onClick={() => setFormOpen(true)}>
-                <Pencil aria-hidden="true" className="size-4" />
-                Edit
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" onClick={() => setFormOpen(true)}>
+                  <Pencil aria-hidden="true" className="size-4" />
+                  Edit
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="text-danger hover:border-danger/40 hover:bg-danger-soft/40"
+                  onClick={openDelete}
+                >
+                  <Trash2 aria-hidden="true" className="size-4" />
+                  Delete
+                </Button>
+              </div>
             }
           />
 
@@ -341,6 +388,28 @@ export function WarrantyDetailPage() {
             appliances={appliances}
             onSaved={(saved) => setWarranty(saved)}
           />
+
+          <ConfirmDialog
+            open={deleteOpen}
+            onClose={() => {
+              if (!deleteLoading) {
+                setDeleteOpen(false);
+              }
+            }}
+            onConfirm={confirmDelete}
+            title="Delete this warranty?"
+            description={warranty.provider_name}
+            confirmLabel="Delete warranty"
+            variant="danger"
+            loading={deleteLoading}
+            error={deleteError}
+          >
+            <p>
+              This removes the warranty from your records and stops future
+              in-app expiry reminders for it. Existing notifications remain as a
+              historical record.
+            </p>
+          </ConfirmDialog>
         </>
       ) : null}
     </div>

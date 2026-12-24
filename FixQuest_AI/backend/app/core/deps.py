@@ -38,12 +38,14 @@ from app.repositories.firestore_repositories import (
     FirestoreDiagnosisRepository,
     FirestoreFeedbackRepository,
     FirestoreMaintenanceRepository,
+    FirestoreNotificationRepository,
     FirestoreStatsRepository,
     FirestoreTechnicianRepository,
     FirestoreUserRepository,
     FirestoreWarrantyRepository,
 )
 from app.repositories.maintenance import MaintenanceRepository
+from app.repositories.notifications import NotificationRepository
 from app.repositories.stats import StatsRepository
 from app.repositories.technicians import TechnicianRepository
 from app.repositories.users import UserRepository
@@ -130,6 +132,15 @@ def get_warranty_repository(
     if backend is not None:
         return FirestoreWarrantyRepository(backend)
     return WarrantyRepository(db)
+
+
+def get_notification_repository(
+    db: Database | None = Depends(get_db),
+    backend: DocumentBackend | None = Depends(get_data_backend),
+):
+    if backend is not None:
+        return FirestoreNotificationRepository(backend)
+    return NotificationRepository(db)
 
 
 def get_technician_repository(

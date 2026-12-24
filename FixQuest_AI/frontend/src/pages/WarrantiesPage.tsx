@@ -9,6 +9,7 @@ import {
   Plus,
   SearchX,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 
 import { PageHeader } from "../components/layout/PageHeader";
@@ -16,9 +17,11 @@ import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button, buttonClasses } from "../components/ui/Button";
 import { Card, CardTitle } from "../components/ui/Card";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Select } from "../components/ui/Input";
 import { SkeletonCard } from "../components/ui/Skeleton";
+import { useToast } from "../components/ui/Toast";
 import { WarrantyFormDialog } from "../components/warranties/WarrantyFormDialog";
 import {
   WarrantyStatusBadge,
@@ -52,6 +55,7 @@ function messageOf(error: unknown, fallback: string): string {
 }
 
 export function WarrantiesPage() {
+  const { toast } = useToast();
   const [items, setItems] = useState<Warranty[]>([]);
   const [pageData, setPageData] = useState<Page<Warranty>>(emptyPage);
   const [page, setPage] = useState(1);
@@ -64,6 +68,9 @@ export function WarrantiesPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Warranty | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Warranty | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const expiryLimit = useMemo(
     () => addDaysIsoDate(todayIsoDate(), EXPIRING_WINDOW_DAYS),
@@ -149,6 +156,39 @@ export function WarrantiesPage() {
       setPage(1);
     }
     refresh();
+  };
+
+  const requestDelete = (warranty: Warranty) => {
+    setDeleteTarget(warranty);
+    setDeleteError(null);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) {
+      return;
+    }
+    setDeleteLoading(true);
+    setDeleteError(null);
+    try {
+      await warrantiesApi.remove(deleteTarget.id);
+      toast({
+        title: "Warranty deleted",
+        description: "The warranty was removed from your records.",
+        variant: "success",
+      });
+      setDeleteTarget(null);
+      if (items.length === 1 && page > 1) {
+        setPage((current) => Math.max(1, current - 1));
+      } else {
+        refresh();
+      }
+    } catch (cause) {
+      setDeleteError(
+        messageOf(cause, "Unable to delete this warranty. Please try again."),
+      );
+    } finally {
+      setDeleteLoading(false);
+    }
   };
 
   const clearFilters = () => {
@@ -359,6 +399,16 @@ export function WarrantiesPage() {
                       <Pencil aria-hidden="true" className="size-4" />
                       Edit
                     </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="text-danger hover:border-danger/40 hover:bg-danger-soft/40"
+                      onClick={() => requestDelete(warranty)}
+                      aria-label={`Delete ${warranty.provider_name}`}
+                    >
+                      <Trash2 aria-hidden="true" className="size-4" />
+                      Delete
+                    </Button>
                   </div>
                 </div>
               </Card>
@@ -400,6 +450,28 @@ export function WarrantiesPage() {
         appliances={appliances}
         onSaved={handleSaved}
       />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => {
+          if (!deleteLoading) {
+            setDeleteTarget(null);
+          }
+        }}
+        onConfirm={confirmDelete}
+        title="Delete this warranty?"
+        description={deleteTarget?.provider_name}
+        confirmLabel="Delete warranty"
+        variant="danger"
+        loading={deleteLoading}
+        error={deleteError}
+      >
+        <p>
+          This removes the warranty from your records and stops future in-app
+          expiry reminders for it. Existing notifications remain as a
+          historical record.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

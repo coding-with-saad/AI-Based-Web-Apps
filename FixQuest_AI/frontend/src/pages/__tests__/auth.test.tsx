@@ -18,6 +18,7 @@ function stubRoutes(overrides: {
   login?: () => Response;
   register?: () => Response;
   me?: () => Response;
+  updateProfile?: () => Response;
 }) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -36,6 +37,17 @@ function stubRoutes(overrides: {
     }
     if (url.endsWith("/v1/auth/me") && method === "GET") {
       return overrides.me ? overrides.me() : jsonResponse(memberUser);
+    }
+    if (url.endsWith("/v1/auth/me") && method === "PATCH") {
+      return overrides.updateProfile
+        ? overrides.updateProfile()
+        : jsonResponse({
+            ...memberUser,
+            full_name: "Updated Name",
+          });
+    }
+    if (url.endsWith("/v1/notifications/unread-count")) {
+      return jsonResponse({ unread_count: 0 });
     }
     if (
       url.includes("/v1/appliances") ||
@@ -289,5 +301,131 @@ describe("session lifecycle", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: /admin/i })).toBeInTheDocument(),
     );
+  });
+});
+
+describe("profile form", () => {
+  async function openProfile() {
+    tokenStore.set("test-token");
+    renderApp("/app/profile");
+    await screen.findByRole("heading", { level: 1, name: "Profile" });
+  }
+
+  it("requires a name or password change before calling the API", async () => {
+    const fetchMock = stubRoutes({});
+    const user = userEvent.setup();
+    await openProfile();
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await screen.findByText("Change your name or enter a new password first."),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"),
+    ).toBe(false);
+  });
+
+  it("validates password confirmation and required current password", async () => {
+    const fetchMock = stubRoutes({});
+    const user = userEvent.setup();
+    await openProfile();
+
+    await user.type(screen.getByLabelText("New password"), "newsecret123");
+    await user.type(
+      screen.getByLabelText("Confirm new password"),
+      "different123",
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Enter your current password.")).toBeInTheDocument();
+    expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"),
+    ).toBe(false);
+  });
+
+  it("validates blank display names and weak new passwords", async () => {
+    const fetchMock = stubRoutes({});
+    const user = userEvent.setup();
+    await openProfile();
+
+    const name = screen.getByLabelText(/full name/i);
+    await user.clear(name);
+    await user.type(screen.getByLabelText("Current password"), "secret123");
+    await user.type(screen.getByLabelText("New password"), "short");
+    await user.type(
+      screen.getByLabelText("Confirm new password"),
+      "short",
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Full name cannot be blank.")).toBeInTheDocument();
+    expect(
+      screen.getByText("New password must be 8 to 128 characters long."),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"),
+    ).toBe(false);
+  });
+
+  it("submits name and password changes and clears password fields", async () => {
+    const fetchMock = stubRoutes({});
+    const user = userEvent.setup();
+    await openProfile();
+
+    const name = screen.getByLabelText(/full name/i);
+    await user.clear(name);
+    await user.type(name, "Morgan Updated");
+    await user.type(screen.getByLabelText("Current password"), "secret123");
+    await user.type(screen.getByLabelText("New password"), "newsecret123");
+    await user.type(
+      screen.getByLabelText("Confirm new password"),
+      "newsecret123",
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await screen.findByText("Your profile has been updated."),
+    ).toBeInTheDocument();
+    const patchCall = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).endsWith("/v1/auth/me") && init?.method === "PATCH",
+    );
+    expect(patchCall).toBeDefined();
+    expect(JSON.parse(String(patchCall?.[1]?.body))).toEqual({
+      full_name: "Morgan Updated",
+      current_password: "secret123",
+      new_password: "newsecret123",
+    });
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+    expect(screen.getByLabelText("New password")).toHaveValue("");
+    expect(screen.getByLabelText("Confirm new password")).toHaveValue("");
+  });
+
+  it("shows backend field and form errors without clearing input", async () => {
+    stubRoutes({
+      updateProfile: () =>
+        errorResponse("Current password is incorrect.", 400, "VALIDATION_ERROR", [
+          { field: "current_password", message: "Current password is incorrect." },
+        ]),
+    });
+    const user = userEvent.setup();
+    await openProfile();
+
+    await user.type(screen.getByLabelText("Current password"), "wrongpass1");
+    await user.type(screen.getByLabelText("New password"), "newsecret123");
+    await user.type(
+      screen.getByLabelText("Confirm new password"),
+      "newsecret123",
+    );
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      (await screen.findAllByText("Current password is incorrect.")).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByText("Update failed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Current password")).toHaveValue("wrongpass1");
+    expect(screen.queryByText("Your profile has been updated.")).not.toBeInTheDocument();
   });
 });

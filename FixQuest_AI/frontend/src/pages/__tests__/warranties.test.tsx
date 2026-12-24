@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,7 @@ interface WarrantyApiOptions {
   detail?: Warranty;
   listError?: boolean;
   detailError?: boolean;
+  deleteError?: boolean;
 }
 
 function stubWarrantyApi(options: WarrantyApiOptions = {}) {
@@ -107,6 +108,20 @@ function stubWarrantyApi(options: WarrantyApiOptions = {}) {
             updated_at: "2026-02-10T09:00:00Z",
           });
           return jsonResponse(warranty);
+        }
+        if (method === "DELETE") {
+          if (options.deleteError) {
+            return errorResponse(
+              "Unable to delete this warranty right now.",
+              500,
+              "INTERNAL_ERROR",
+            );
+          }
+          if (!warranty) {
+            return errorResponse("Warranty not found.", 404, "NOT_FOUND");
+          }
+          warranties = warranties.filter((item) => item.id !== warranty.id);
+          return new Response(null, { status: 204 });
         }
         if (method === "GET") {
           if (options.detailError || !warranty) {
@@ -298,6 +313,125 @@ describe("warranty tracking", () => {
       await screen.findByText("Could not load warranties"),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("deletes a warranty from the list after confirmation", async () => {
+    const fetchMock = stubWarrantyApi({
+      warranties: [
+        warrantyFixture({
+          id: "warranty-1",
+          provider_name: "Example Warranty Co.",
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderApp("/app/warranties");
+
+    await screen.findByText("Example Warranty Co.");
+    await user.click(
+      screen.getByRole("button", { name: "Delete Example Warranty Co." }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Delete this warranty?" });
+    expect(
+      within(dialog).getByText("Example Warranty Co."),
+    ).toBeInTheDocument();
+    const listCallsBefore = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input).includes("/v1/warranties?") &&
+        (init?.method ?? "GET") === "GET",
+    ).length;
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete warranty" }),
+    );
+
+    expect(await screen.findByText("Warranty deleted")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input).endsWith("/v1/warranties/warranty-1") &&
+          init?.method === "DELETE",
+      ),
+    ).toBe(true);
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([input, init]) =>
+            String(input).includes("/v1/warranties?") &&
+            (init?.method ?? "GET") === "GET",
+        ).length,
+      ).toBeGreaterThan(listCallsBefore);
+    });
+    expect(await screen.findByText("No warranties yet")).toBeInTheDocument();
+  });
+
+  it("keeps the warranty delete dialog open when deletion fails", async () => {
+    stubWarrantyApi({
+      warranties: [
+        warrantyFixture({
+          id: "warranty-1",
+          provider_name: "Example Warranty Co.",
+        }),
+      ],
+      deleteError: true,
+    });
+    const user = userEvent.setup();
+    renderApp("/app/warranties");
+
+    await screen.findByText("Example Warranty Co.");
+    await user.click(
+      screen.getByRole("button", { name: "Delete Example Warranty Co." }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Delete this warranty?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete warranty" }),
+    );
+
+    expect(
+      await within(dialog).findByText(
+        "Unable to delete this warranty right now.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText("Example Warranty Co.").length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("deletes a warranty from its detail page and navigates back to the list", async () => {
+    const fetchMock = stubWarrantyApi({
+      warranties: [
+        warrantyFixture({
+          id: "warranty-1",
+          provider_name: "Example Warranty Co.",
+        }),
+      ],
+    });
+    const user = userEvent.setup();
+    renderApp("/app/warranties/warranty-1");
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Example Warranty Co.",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete this warranty?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete warranty" }),
+    );
+
+    expect(await screen.findByText("Warranty deleted")).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input, init]) =>
+          String(input).endsWith("/v1/warranties/warranty-1") &&
+          init?.method === "DELETE",
+      ),
+    ).toBe(true);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Warranties" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("No warranties yet")).toBeInTheDocument();
   });
 
   it("shows a not-found state for an unavailable warranty", async () => {

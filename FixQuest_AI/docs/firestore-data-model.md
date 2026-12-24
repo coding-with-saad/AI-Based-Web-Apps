@@ -31,6 +31,7 @@ FastAPI service layer without changing API contracts.
 | `warranties` | `users/{owner_id}/warranties/{warranty_id}` | Owner-scoped; soft delete = `deleted_at`. |
 | `conversations` | `users/{owner_id}/conversations/{conversation_id}` | Retention-capped (see below). Messages in a subcollection. |
 | — | `users/{owner_id}/conversations/{conversation_id}/messages/{message_id}` | Message body, role, optional `diagnosis_id`, `created_at`. |
+| `notifications` | `users/{owner_id}/notifications/{notification_id}` | Owner-scoped, in-app reminders. Generated lazily; dedup via `unique_keys`. |
 | `technicians` | `technicians/{technician_id}` | Shared directory. `seed_key` uniqueness via `unique_keys`. |
 | `feedback` | `feedback/{feedback_id}` | One per `(owner_id, diagnosis_id)` via `unique_keys`. |
 | `audit_logs` | `audit_logs/{log_id}` | Append-only from the API's perspective. |
@@ -48,6 +49,7 @@ transaction that checks a deterministic key document first:
 - `users_email:<sha256(email)>` → user id
 - `feedback:<sha256(owner_id|diagnosis_id)>` → feedback id
 - `technician_seed:<sha256(seed_key)>` → technician id
+- `notifications_dedup:<sha256(owner_id|dedup_key)>` → notification id
 
 Transactional read-then-write prevents duplicates under concurrency. The
 migration script seeds the same keys for existing records.
@@ -87,6 +89,13 @@ cutover.
 
 The index file lives at the repository root (`firestore.indexes.json`) so the
 Firebase CLI finds it. Do not delete an index that is still used by a query.
+
+Phase 6 removed the rejected single-field `appliances` collection-group index
+(`queryScope: COLLECTION_GROUP`, field `status`). Notification reads use only
+the owner subcollection path with single-field filters/orderings (`is_read`,
+`dedup_key`, `created_at`), which Firestore indexes automatically; therefore no
+notification composite index is declared. Index/rules deployment was not
+performed as part of Phase 6.
 
 ## Configuration
 

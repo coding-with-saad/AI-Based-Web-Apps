@@ -6,6 +6,7 @@ import type {
   Appliance,
   ApplianceCategory,
   ApplianceStatus,
+  AppNotification,
   AuditLog,
   AuthTokenResponse,
   ConversationDetail,
@@ -14,11 +15,14 @@ import type {
   Diagnosis,
   DiagnosisFeedback,
   Feedback,
+  GenerateRemindersResponse,
   MaintenanceStatus,
   MaintenanceTask,
+  MarkAllReadResponse,
   Page,
   ReviewStatus,
   Technician,
+  UnreadCountResponse,
   Urgency,
   User,
   VerificationStatus,
@@ -181,6 +185,19 @@ export const warrantiesApi = {
   update: (id: string, input: Partial<WarrantyInput>) =>
     api.put<Warranty>(`/v1/warranties/${id}`, input),
   remove: (id: string) => api.delete(`/v1/warranties/${id}`),
+};
+
+export const notificationsApi = {
+  list: (query?: PaginationQuery) =>
+    api.get<Page<AppNotification>>("/v1/notifications", { query }),
+  unreadCount: () =>
+    api.get<UnreadCountResponse>("/v1/notifications/unread-count"),
+  markRead: (id: string) =>
+    api.post<AppNotification>(`/v1/notifications/${id}/read`),
+  markAllRead: () =>
+    api.post<MarkAllReadResponse>("/v1/notifications/read-all"),
+  generate: () =>
+    api.post<GenerateRemindersResponse>("/v1/notifications/generate"),
 };
 
 export const techniciansApi = {

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Menu, Sparkles } from "lucide-react";
+import { Bell, Menu, Sparkles } from "lucide-react";
 
 import { UserMenu } from "../auth/UserMenu";
+import { useNotificationCenter } from "../../lib/notifications/NotificationCenterContext";
 import { MobileNav } from "./MobileNav";
 import { pageTitles } from "./nav";
 
@@ -18,6 +19,16 @@ function currentTitle(pathname: string): string {
 export function Topbar() {
   const [navOpen, setNavOpen] = useState(false);
   const location = useLocation();
+  const { unreadCount, refreshUnreadCount } = useNotificationCenter();
+  const firstPathRender = useRef(true);
+
+  useEffect(() => {
+    if (firstPathRender.current) {
+      firstPathRender.current = false;
+      return;
+    }
+    void refreshUnreadCount();
+  }, [location.pathname, refreshUnreadCount]);
 
   return (
     <>
@@ -47,6 +58,25 @@ export function Topbar() {
           </div>
 
           <div className="ml-auto flex items-center gap-2">
+            <Link
+              to="/app/notifications"
+              aria-label={
+                unreadCount > 0
+                  ? `Notifications, ${unreadCount} unread`
+                  : "Notifications"
+              }
+              className="relative grid size-10 place-items-center rounded-control border border-line bg-surface text-ink-soft transition-colors hover:bg-surface-muted hover:text-ink"
+            >
+              <Bell aria-hidden="true" className="size-5" />
+              {unreadCount > 0 ? (
+                <span
+                  data-testid="notification-unread-badge"
+                  className="absolute -right-1 -top-1 min-w-5 rounded-full bg-danger px-1 py-0.5 text-center text-[0.65rem] font-semibold leading-none text-white"
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              ) : null}
+            </Link>
             <UserMenu />
           </div>
         </div>

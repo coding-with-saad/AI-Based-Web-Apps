@@ -10,6 +10,7 @@ TECHNICIANS = "technicians"
 FEEDBACK = "feedback"
 AUDIT_LOGS = "audit_logs"
 CONVERSATIONS = "conversations"
+NOTIFICATIONS = "notifications"
 UNIQUE_KEYS = "unique_keys"
 
 ALL_COLLECTIONS: tuple[str, ...] = (
@@ -23,5 +24,6 @@ ALL_COLLECTIONS: tuple[str, ...] = (
     FEEDBACK,
     AUDIT_LOGS,
     CONVERSATIONS,
+    NOTIFICATIONS,
     UNIQUE_KEYS,
 )
