@@ -60,9 +60,21 @@ class ConversationRepository:
         return document, deleted_id
 
     def list_by_owner(
-        self, owner_id: ObjectId, *, skip: int, limit: int
+        self,
+        owner_id: ObjectId,
+        *,
+        skip: int,
+        limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        query = {"owner_id": owner_id}
+        query: dict[str, Any] = {"owner_id": owner_id}
+        if search and search.strip():
+            from app.repositories.search_utils import escape_regex
+
+            query["title"] = {
+                "$regex": escape_regex(search),
+                "$options": "i",
+            }
         total = self.collection.count_documents(query)
         cursor = (
             self.collection.find(query)
@@ -104,6 +116,34 @@ class ConversationRepository:
         if result is None:
             return None
         return message_doc
+
+    def add_exchange_messages(
+        self,
+        owner_id: ObjectId,
+        conversation_id: ObjectId,
+        user_message: dict[str, Any],
+        assistant_message: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        """Append a user/assistant pair atomically in one update."""
+        now = utcnow()
+        user_doc = {**user_message, "_id": ObjectId(), "created_at": now}
+        assistant_doc = {
+            **assistant_message,
+            "_id": ObjectId(),
+            "created_at": utcnow(),
+        }
+        result = self.collection.find_one_and_update(
+            {"_id": conversation_id, "owner_id": owner_id},
+            {
+                "$push": {"messages": {"$each": [user_doc, assistant_doc]}},
+                "$inc": {"message_count": 2},
+                "$set": {"updated_at": assistant_doc["created_at"]},
+            },
+            return_document=True,
+        )
+        if result is None:
+            return None
+        return user_doc, assistant_doc
 
     def list_messages(
         self, owner_id: ObjectId, conversation_id: ObjectId

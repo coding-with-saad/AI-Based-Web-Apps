@@ -16,7 +16,12 @@ from app.core.ids import is_valid_object_id, parse_object_id
 from app.repositories.appliances import ApplianceRepository
 from app.repositories.warranties import WarrantyRepository
 from app.schemas.common import Page, PaginationParams, build_page
-from app.schemas.warranties import WarrantyCreate, WarrantyResponse, WarrantyUpdate
+from app.schemas.warranties import (
+    WarrantyCreate,
+    WarrantyResponse,
+    WarrantyStatus,
+    WarrantyUpdate,
+)
 from app.services.warranty_service import (
     create_warranty,
     delete_warranty,
@@ -54,10 +59,14 @@ class WarrantyListParams:
         pagination: PaginationParams = Depends(),
         appliance_id: str | None = Query(default=None),
         expiring_before: date | None = Query(default=None),
+        status: WarrantyStatus | None = Query(default=None),
+        search: str | None = Query(default=None, max_length=120),
     ) -> None:
         self.pagination = pagination
         self.appliance_id = appliance_id
         self.expiring_before = expiring_before
+        self.status = status
+        self.search = search
 
 
 @router.post("", response_model=WarrantyResponse, status_code=201)
@@ -84,6 +93,8 @@ def list_items(
         expiring_before=params.expiring_before,
         skip=params.pagination.skip,
         limit=params.pagination.limit,
+        status=params.status,
+        search=params.search,
     )
     items = [serialize_warranty(document) for document in documents]
     return build_page(items, total, params.pagination)

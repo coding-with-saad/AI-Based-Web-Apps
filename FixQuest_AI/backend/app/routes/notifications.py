@@ -8,7 +8,7 @@ requests; there is no background worker or scheduler.
 from typing import Any
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from app.core.deps import (
     get_appliance_repository,
@@ -28,6 +28,7 @@ from app.schemas.notifications import (
     GenerateRemindersResponse,
     MarkAllReadResponse,
     NotificationResponse,
+    NotificationType,
     UnreadCountResponse,
 )
 from app.services.notification_service import (
@@ -96,13 +97,8 @@ def read_all(
 def get_unread_count(
     user: dict[str, Any] = Depends(get_current_user),
     notification_repo: NotificationRepository = Depends(get_notification_repository),
-    maintenance_repo: MaintenanceRepository = Depends(get_maintenance_repository),
-    warranty_repo: WarrantyRepository = Depends(get_warranty_repository),
-    appliance_repo: ApplianceRepository = Depends(get_appliance_repository),
 ) -> UnreadCountResponse:
-    _generate(
-        user, notification_repo, maintenance_repo, warranty_repo, appliance_repo
-    )
+    # Read-only: navigation and badge refreshes must never trigger generation.
     return UnreadCountResponse(
         unread_count=unread_count(notification_repo, user["_id"])
     )
@@ -111,12 +107,17 @@ def get_unread_count(
 @router.get("", response_model=Page[NotificationResponse])
 def list_items(
     params: PaginationParams = Depends(),
+    search: str | None = Query(default=None, max_length=120),
+    unread: bool | None = Query(default=None),
+    notification_type: NotificationType | None = Query(default=None, alias="type"),
     user: dict[str, Any] = Depends(get_current_user),
     notification_repo: NotificationRepository = Depends(get_notification_repository),
     maintenance_repo: MaintenanceRepository = Depends(get_maintenance_repository),
     warranty_repo: WarrantyRepository = Depends(get_warranty_repository),
     appliance_repo: ApplianceRepository = Depends(get_appliance_repository),
 ) -> Page[NotificationResponse]:
+    # Listing remains an authenticated, throttled (once per owner per day)
+    # generation trigger so reminders appear without a background scheduler.
     _generate(
         user, notification_repo, maintenance_repo, warranty_repo, appliance_repo
     )
@@ -125,6 +126,9 @@ def list_items(
         user["_id"],
         skip=params.skip,
         limit=params.limit,
+        search=search,
+        unread=unread,
+        notification_type=notification_type.value if notification_type else None,
     )
     items = [serialize_notification(document) for document in documents]
     return build_page(items, total, params)

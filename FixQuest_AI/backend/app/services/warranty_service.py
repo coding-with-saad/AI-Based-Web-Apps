@@ -152,6 +152,8 @@ def list_warranties(
     expiring_before: date | None,
     skip: int,
     limit: int,
+    status: WarrantyStatus | None = None,
+    search: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     expiry_limit = (
         _date_to_utc_midnight(expiring_before) if expiring_before is not None else None
@@ -162,6 +164,9 @@ def list_warranties(
         expiring_before=expiry_limit,
         skip=skip,
         limit=limit,
+        status=status.value if status else None,
+        today=today_utc(),
+        search=search,
     )
 
 

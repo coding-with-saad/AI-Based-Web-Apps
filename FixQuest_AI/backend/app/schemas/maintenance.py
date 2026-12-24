@@ -130,5 +130,26 @@ class MaintenanceResponse(BaseModel):
     updated_at: UTCDateTime
 
 
+class MaintenanceSnoozeRequest(BaseModel):
+    """Snooze/reschedule a task; defaults to 7 days from today."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    due_date: date | None = None
+
+
+class MaintenanceTemplateResponse(BaseModel):
+    id: str
+    category: ApplianceCategory
+    title: str
+    description: str
+    recurrence: Recurrence
+    default_offset_days: int
+
+
+class MaintenanceTemplateListResponse(BaseModel):
+    items: list[MaintenanceTemplateResponse]
+
+
 def today_utc() -> date:
     return datetime.now(timezone.utc).date()

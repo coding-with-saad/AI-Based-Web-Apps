@@ -8,6 +8,7 @@ from typing import Any
 from bson import ObjectId
 from pymongo import ReturnDocument
 from pymongo.database import Database
+from pymongo.errors import DuplicateKeyError
 
 from app.core.time import utcnow
 from app.db.collections import MAINTENANCE_TASKS
@@ -19,10 +20,27 @@ class MaintenanceRepository:
     def __init__(self, db: Database) -> None:
         self.collection = db[MAINTENANCE_TASKS]
 
-    def create(self, owner_id: ObjectId, data: dict[str, Any]) -> dict[str, Any]:
+    def create(
+        self,
+        owner_id: ObjectId,
+        data: dict[str, Any],
+        *,
+        document_id: ObjectId | None = None,
+    ) -> dict[str, Any]:
         now = utcnow()
         document = {**data, "owner_id": owner_id, "created_at": now, "updated_at": now}
-        result = self.collection.insert_one(document)
+        if document_id is not None:
+            document["_id"] = document_id
+        try:
+            result = self.collection.insert_one(document)
+        except DuplicateKeyError:
+            if document_id is not None:
+                existing = self.collection.find_one(
+                    {"_id": document_id, "owner_id": owner_id}
+                )
+                if existing is not None:
+                    return existing
+            raise
         document["_id"] = result.inserted_id
         return document
 
@@ -42,6 +60,7 @@ class MaintenanceRepository:
         due_before: datetime | None,
         skip: int,
         limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         query: dict[str, Any] = {
             "owner_id": owner_id,
@@ -53,6 +72,14 @@ class MaintenanceRepository:
             query["appliance_id"] = appliance_id
         if due_before is not None:
             query["due_date"] = {"$lte": due_before}
+        if search and search.strip():
+            from app.repositories.search_utils import escape_regex
+
+            pattern = escape_regex(search)
+            query["$or"] = [
+                {"title": {"$regex": pattern, "$options": "i"}},
+                {"description": {"$regex": pattern, "$options": "i"}},
+            ]
 
         total = self.collection.count_documents(query)
         cursor = (

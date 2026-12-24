@@ -63,10 +63,12 @@ class DiagnosisListParams:
         pagination: PaginationParams = Depends(),
         appliance_id: str | None = Query(default=None),
         urgency: Urgency | None = Query(default=None),
+        search: str | None = Query(default=None, max_length=120),
     ) -> None:
         self.pagination = pagination
         self.appliance_id = appliance_id
         self.urgency = urgency
+        self.search = search
 
 
 @router.post("", response_model=DiagnosisResponse, status_code=201)
@@ -100,6 +102,7 @@ def list_items(
         urgency=params.urgency,
         skip=params.pagination.skip,
         limit=params.pagination.limit,
+        search=params.search,
     )
     items = [serialize_diagnosis(document) for document in documents]
     return build_page(items, total, params.pagination)

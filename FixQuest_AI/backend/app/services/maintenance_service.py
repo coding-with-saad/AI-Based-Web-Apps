@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime, time, timezone
+import hashlib
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from bson import ObjectId
@@ -13,16 +14,101 @@ from app.core.ids import is_valid_object_id, parse_object_id
 from app.core.time import utcnow
 from app.repositories.appliances import ApplianceRepository
 from app.repositories.maintenance import MaintenanceRepository
+from app.schemas.appliances import ApplianceCategory
 from app.schemas.maintenance import (
     MaintenanceCreate,
     MaintenanceResponse,
+    MaintenanceSnoozeRequest,
     MaintenanceStatus,
+    MaintenanceTemplateResponse,
     MaintenanceUpdate,
     Recurrence,
     today_utc,
 )
 
 UPCOMING_WINDOW_DAYS = 7
+SNOOZE_DEFAULT_DAYS = 7
+
+_TEMPLATES: list[MaintenanceTemplateResponse] = [
+    MaintenanceTemplateResponse(
+        id="ac-filter",
+        category=ApplianceCategory.AIR_CONDITIONER,
+        title="Clean or replace the AC filter",
+        description="Power off the unit, rinse or replace the filter, and let it dry fully before reinstalling.",
+        recurrence=Recurrence.QUARTERLY,
+        default_offset_days=0,
+    ),
+    MaintenanceTemplateResponse(
+        id="ac-coil",
+        category=ApplianceCategory.AIR_CONDITIONER,
+        title="Inspect AC coils and drain line",
+        description="Check visible coils for dust build-up and confirm the condensate drain is clear.",
+        recurrence=Recurrence.SEMI_ANNUAL,
+        default_offset_days=30,
+    ),
+    MaintenanceTemplateResponse(
+        id="fridge-coil",
+        category=ApplianceCategory.REFRIGERATOR,
+        title="Clean refrigerator condenser coils",
+        description="Unplug the fridge, vacuum visible coils, and check door seals for wear.",
+        recurrence=Recurrence.SEMI_ANNUAL,
+        default_offset_days=0,
+    ),
+    MaintenanceTemplateResponse(
+        id="fridge-filter",
+        category=ApplianceCategory.REFRIGERATOR,
+        title="Replace refrigerator water filter",
+        description="Replace the filter cartridge and flush the dispenser according to the manual.",
+        recurrence=Recurrence.SEMI_ANNUAL,
+        default_offset_days=0,
+    ),
+    MaintenanceTemplateResponse(
+        id="washer-drum",
+        category=ApplianceCategory.WASHING_MACHINE,
+        title="Clean washing machine drum and seal",
+        description="Run a cleaning cycle and wipe the door seal and detergent drawer.",
+        recurrence=Recurrence.MONTHLY,
+        default_offset_days=0,
+    ),
+    MaintenanceTemplateResponse(
+        id="washer-hose",
+        category=ApplianceCategory.WASHING_MACHINE,
+        title="Inspect washing machine hoses",
+        description="Check inlet and drain hoses for leaks, cracks, or loose connections.",
+        recurrence=Recurrence.ANNUAL,
+        default_offset_days=60,
+    ),
+    MaintenanceTemplateResponse(
+        id="electronics-dust",
+        category=ApplianceCategory.ELECTRONICS,
+        title="Dust electronics and check cables",
+        description="Power down, dust vents, and inspect cables and plugs for damage.",
+        recurrence=Recurrence.SEMI_ANNUAL,
+        default_offset_days=0,
+    ),
+    MaintenanceTemplateResponse(
+        id="electronics-surge",
+        category=ApplianceCategory.ELECTRONICS,
+        title="Test surge protection",
+        description="Check surge protector indicators and replace if no longer protecting.",
+        recurrence=Recurrence.ANNUAL,
+        default_offset_days=30,
+    ),
+    MaintenanceTemplateResponse(
+        id="other-inspection",
+        category=ApplianceCategory.OTHER,
+        title="General appliance inspection",
+        description="Check visible condition, vents, and power cords for the appliance.",
+        recurrence=Recurrence.ANNUAL,
+        default_offset_days=0,
+    ),
+]
+
+
+def list_templates(category: str | None = None) -> list[MaintenanceTemplateResponse]:
+    if category:
+        return [item for item in _TEMPLATES if item.category.value == category]
+    return list(_TEMPLATES)
 
 RECURRENCE_MONTHS: dict[str, int] = {
     Recurrence.MONTHLY.value: 1,
@@ -136,6 +222,7 @@ def list_tasks(
     due_before: date | None,
     skip: int,
     limit: int,
+    search: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     due_limit = _date_to_utc_midnight(due_before) if due_before is not None else None
     return repo.list_by_owner(
@@ -145,7 +232,19 @@ def list_tasks(
         due_before=due_limit,
         skip=skip,
         limit=limit,
+        search=search,
     )
+
+
+def _deterministic_occurrence_id(
+    owner_id: ObjectId,
+    parent_id: ObjectId,
+    next_due: date,
+    recurrence: str,
+) -> ObjectId:
+    seed = f"{owner_id}|{parent_id}|{next_due.isoformat()}|{recurrence}"
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()[:24]
+    return ObjectId(digest)
 
 
 def _maybe_spawn_next_occurrence(
@@ -153,8 +252,10 @@ def _maybe_spawn_next_occurrence(
 ) -> dict[str, Any]:
     """Create the next pending occurrence once, when a recurring task completes.
 
-    The link is recorded as `next_task_id` so reopening/re-completing cannot
-    duplicate occurrences. This is scheduling only; no notification is sent.
+    The child document id is derived deterministically from the parent task and
+    target due date, so retries and concurrent completion attempts resolve to
+    the same child record instead of duplicating it. This is scheduling only;
+    no notification is sent.
     """
     if document.get("status") != MaintenanceStatus.COMPLETED.value:
         return document
@@ -165,6 +266,9 @@ def _maybe_spawn_next_occurrence(
         return document
 
     next_due = add_months(_as_date(document["due_date"]), RECURRENCE_MONTHS[recurrence])
+    next_id = _deterministic_occurrence_id(
+        owner_id, document["_id"], next_due, recurrence
+    )
     next_document = repo.create(
         owner_id,
         {
@@ -176,7 +280,9 @@ def _maybe_spawn_next_occurrence(
             "recurrence": recurrence,
             "status": MaintenanceStatus.PENDING.value,
             "completed_at": None,
+            "spawned_from_task_id": document["_id"],
         },
+        document_id=next_id,
     )
     repo.set_next_task_id(owner_id, document["_id"], next_document["_id"])
     return repo.get_by_id(owner_id, document["_id"]) or document
@@ -251,6 +357,46 @@ def complete_task(
     return _apply_status(
         repo, owner_id, document, MaintenanceStatus.COMPLETED, spawn_next=True
     )
+
+
+def snooze_task(
+    repo: MaintenanceRepository,
+    owner_id: ObjectId,
+    task_id: ObjectId,
+    payload: MaintenanceSnoozeRequest,
+) -> dict[str, Any]:
+    """Reschedule a pending task, defaulting to a 7-day snooze."""
+    document = get_task(repo, owner_id, task_id)
+    if document.get("status") == MaintenanceStatus.COMPLETED.value:
+        raise _conflict("Completed tasks cannot be snoozed.")
+    if document.get("status") == MaintenanceStatus.SKIPPED.value:
+        raise _conflict("Skipped tasks must be reopened before snoozing.")
+    today = today_utc()
+    target = payload.due_date or (today + timedelta(days=SNOOZE_DEFAULT_DAYS))
+    if target < today:
+        raise ApiError(
+            ErrorCode.VALIDATION_ERROR,
+            "due_date cannot be in the past.",
+            status_code=422,
+            details=[
+                {
+                    "field": "due_date",
+                    "message": "Choose today or a future date.",
+                }
+            ],
+        )
+    updated = repo.update_by_owner(
+        owner_id,
+        task_id,
+        {
+            "due_date": _date_to_utc_midnight(target),
+            "status": MaintenanceStatus.PENDING.value,
+            "completed_at": None,
+        },
+    )
+    if updated is None:
+        raise _not_found()
+    return updated
 
 
 def delete_task(

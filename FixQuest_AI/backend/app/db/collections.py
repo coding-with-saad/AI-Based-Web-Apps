@@ -11,6 +11,7 @@ FEEDBACK = "feedback"
 AUDIT_LOGS = "audit_logs"
 CONVERSATIONS = "conversations"
 NOTIFICATIONS = "notifications"
+REMINDER_GENERATION_CLAIMS = "reminder_generation_claims"
 UNIQUE_KEYS = "unique_keys"
 
 ALL_COLLECTIONS: tuple[str, ...] = (

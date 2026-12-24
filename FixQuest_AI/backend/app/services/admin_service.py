@@ -142,12 +142,14 @@ def list_feedback(
     diagnosis_id: ObjectId | None,
     skip: int,
     limit: int,
+    search: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     return repo.list_for_admin(
         review_status=review_status,
         diagnosis_id=diagnosis_id,
         skip=skip,
         limit=limit,
+        search=search,
     )
 
 

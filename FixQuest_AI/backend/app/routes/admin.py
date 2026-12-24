@@ -57,10 +57,12 @@ class AdminFeedbackListParams:
             default=None
         ),
         diagnosis_id: str | None = Query(default=None),
+        search: str | None = Query(default=None, max_length=120),
     ) -> None:
         self.pagination = pagination
         self.review_status = review_status
         self.diagnosis_id = diagnosis_id
+        self.search = search
 
 
 class AuditListParams:
@@ -148,6 +150,7 @@ def list_feedback(
         diagnosis_id=diagnosis_id,
         skip=params.pagination.skip,
         limit=params.pagination.limit,
+        search=params.search,
     )
     items = [admin_service.serialize_admin_feedback(document) for document in documents]
     return build_page(items, total, params.pagination)

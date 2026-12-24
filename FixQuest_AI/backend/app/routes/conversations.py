@@ -3,10 +3,11 @@
 from typing import Any
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.ai.provider import DiagnosisProvider
 from app.core.deps import (
+    get_appliance_repository,
     get_conversation_repository,
     get_current_user,
     get_diagnosis_provider,
@@ -14,6 +15,7 @@ from app.core.deps import (
 )
 from app.core.errors import ApiError, ErrorCode
 from app.core.ids import is_valid_object_id, parse_object_id
+from app.repositories.appliances import ApplianceRepository
 from app.repositories.diagnoses import DiagnosisRepository
 from app.schemas.common import PaginationParams
 from app.schemas.conversations import (
@@ -48,19 +50,27 @@ def create(
     payload: ConversationCreate,
     user: dict[str, Any] = Depends(get_current_user),
     repo=Depends(get_conversation_repository),
+    appliance_repo: ApplianceRepository = Depends(get_appliance_repository),
 ) -> ConversationDetailResponse:
-    conversation, _deleted = create_conversation(repo, user["_id"], payload)
+    conversation, _deleted = create_conversation(
+        repo, appliance_repo, user["_id"], payload
+    )
     return ConversationDetailResponse(**conversation.model_dump(), messages=[])
 
 
 @router.get("", response_model=ConversationListResponse)
 def list_items(
     pagination: PaginationParams = Depends(),
+    search: str | None = Query(default=None, max_length=120),
     user: dict[str, Any] = Depends(get_current_user),
     repo=Depends(get_conversation_repository),
 ) -> ConversationListResponse:
     return list_conversations(
-        repo, user["_id"], skip=pagination.skip, limit=pagination.limit
+        repo,
+        user["_id"],
+        skip=pagination.skip,
+        limit=pagination.limit,
+        search=search,
     )
 
 
@@ -98,6 +108,7 @@ async def post_exchange(
     user: dict[str, Any] = Depends(get_current_user),
     repo=Depends(get_conversation_repository),
     diagnosis_repo: DiagnosisRepository = Depends(get_diagnosis_repository),
+    appliance_repo: ApplianceRepository = Depends(get_appliance_repository),
     provider: DiagnosisProvider | None = Depends(get_diagnosis_provider),
 ) -> ConversationExchangeResponse:
     return await exchange(
@@ -107,6 +118,7 @@ async def post_exchange(
         _parse_id(conversation_id),
         payload,
         provider=provider,
+        appliance_repo=appliance_repo,
     )
 
 

@@ -204,19 +204,32 @@ def generate_reminders(
     *,
     today: date | None = None,
 ) -> int:
-    """Create any missing eligible reminders for one owner; return new count."""
+    """Create any missing eligible reminders for one owner; return new count.
+
+    Generation is claimed at most once per owner per UTC day. Repeated
+    requests return 0 without rescanning owner records; a failed generation
+    releases its claim so a later retry can recover the same day. Individual
+    reminder writes remain idempotent through their dedup keys.
+    """
     target_day = today or today_utc()
+    day_key = target_day.isoformat()
+    if not notification_repo.claim_daily_generation(owner_id, day_key):
+        return 0
     created = 0
-    for payload in _reminder_payloads(
-        owner_id,
-        maintenance_repo,
-        warranty_repo,
-        appliance_repo,
-        today=target_day,
-    ):
-        _, was_created = notification_repo.create_if_absent(owner_id, payload)
-        if was_created:
-            created += 1
+    try:
+        for payload in _reminder_payloads(
+            owner_id,
+            maintenance_repo,
+            warranty_repo,
+            appliance_repo,
+            today=target_day,
+        ):
+            _, was_created = notification_repo.create_if_absent(owner_id, payload)
+            if was_created:
+                created += 1
+    except Exception:
+        notification_repo.release_daily_generation(owner_id, day_key)
+        raise
     return created
 
 
@@ -226,8 +239,18 @@ def list_notifications(
     *,
     skip: int,
     limit: int,
+    search: str | None = None,
+    unread: bool | None = None,
+    notification_type: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    return repo.list_by_owner(owner_id, skip=skip, limit=limit)
+    return repo.list_by_owner(
+        owner_id,
+        skip=skip,
+        limit=limit,
+        search=search,
+        unread=unread,
+        notification_type=notification_type,
+    )
 
 
 def unread_count(repo: NotificationRepository, owner_id: ObjectId) -> int:

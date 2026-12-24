@@ -25,6 +25,12 @@ class DiagnosisRepository:
     ) -> dict[str, Any] | None:
         return self.collection.find_one({"_id": diagnosis_id, "owner_id": owner_id})
 
+    def delete_by_owner(self, owner_id: ObjectId, diagnosis_id: ObjectId) -> bool:
+        result = self.collection.delete_one(
+            {"_id": diagnosis_id, "owner_id": owner_id}
+        )
+        return result.deleted_count == 1
+
     def list_by_owner(
         self,
         owner_id: ObjectId,
@@ -33,12 +39,22 @@ class DiagnosisRepository:
         urgency: str | None,
         skip: int,
         limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         query: dict[str, Any] = {"owner_id": owner_id}
         if appliance_id is not None:
             query["appliance_id"] = appliance_id
         if urgency:
             query["urgency"] = urgency
+        if search and search.strip():
+            from app.repositories.search_utils import escape_regex
+
+            pattern = escape_regex(search)
+            query["$or"] = [
+                {"symptoms": {"$regex": pattern, "$options": "i"}},
+                {"input_summary": {"$regex": pattern, "$options": "i"}},
+                {"appliance_snapshot.name": {"$regex": pattern, "$options": "i"}},
+            ]
 
         total = self.collection.count_documents(query)
         cursor = (

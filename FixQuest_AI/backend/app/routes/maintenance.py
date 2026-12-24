@@ -19,7 +19,9 @@ from app.schemas.common import Page, PaginationParams, build_page
 from app.schemas.maintenance import (
     MaintenanceCreate,
     MaintenanceResponse,
+    MaintenanceSnoozeRequest,
     MaintenanceStatus,
+    MaintenanceTemplateListResponse,
     MaintenanceUpdate,
 )
 from app.services.maintenance_service import (
@@ -28,7 +30,9 @@ from app.services.maintenance_service import (
     delete_task,
     get_task,
     list_tasks,
+    list_templates,
     serialize_task,
+    snooze_task,
     update_task,
 )
 
@@ -61,11 +65,13 @@ class MaintenanceListParams:
         status: MaintenanceStatus | None = Query(default=None),
         appliance_id: str | None = Query(default=None),
         due_before: date | None = Query(default=None),
+        search: str | None = Query(default=None, max_length=120),
     ) -> None:
         self.pagination = pagination
         self.status = status
         self.appliance_id = appliance_id
         self.due_before = due_before
+        self.search = search
 
 
 @router.post("", response_model=MaintenanceResponse, status_code=201)
@@ -93,9 +99,30 @@ def list_items(
         due_before=params.due_before,
         skip=params.pagination.skip,
         limit=params.pagination.limit,
+        search=params.search,
     )
     items = [serialize_task(document) for document in documents]
     return build_page(items, total, params.pagination)
+
+
+@router.get("/templates", response_model=MaintenanceTemplateListResponse)
+def templates(
+    category: str | None = Query(default=None),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> MaintenanceTemplateListResponse:
+    if category:
+        try:
+            from app.schemas.appliances import ApplianceCategory
+
+            ApplianceCategory(category)
+        except ValueError:
+            raise ApiError(
+                ErrorCode.VALIDATION_ERROR,
+                "Invalid category.",
+                status_code=422,
+                details=[{"field": "category", "message": "Unknown category."}],
+            ) from None
+    return MaintenanceTemplateListResponse(items=list_templates(category))
 
 
 @router.get("/{task_id}", response_model=MaintenanceResponse)
@@ -129,6 +156,19 @@ def complete(
     repo: MaintenanceRepository = Depends(get_maintenance_repository),
 ) -> MaintenanceResponse:
     document = complete_task(repo, user["_id"], _parse_id(task_id))
+    return serialize_task(document)
+
+
+@router.post("/{task_id}/snooze", response_model=MaintenanceResponse)
+def snooze(
+    task_id: str,
+    payload: MaintenanceSnoozeRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+    repo: MaintenanceRepository = Depends(get_maintenance_repository),
+) -> MaintenanceResponse:
+    document = snooze_task(
+        repo, user["_id"], _parse_id(task_id), payload
+    )
     return serialize_task(document)
 
 

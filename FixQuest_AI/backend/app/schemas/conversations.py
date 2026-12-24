@@ -17,10 +17,11 @@ class ConversationCreate(BaseModel):
 
     title: str | None = Field(default=None, max_length=120)
     category: ApplianceCategory | None = None
+    appliance_id: str | None = Field(default=None, max_length=64)
 
-    @field_validator("title")
+    @field_validator("title", "appliance_id")
     @classmethod
-    def clean_title(cls, value: str | None) -> str | None:
+    def clean_optional(cls, value: str | None) -> str | None:
         if value is None:
             return None
         cleaned = value.strip()
@@ -28,9 +29,15 @@ class ConversationCreate(BaseModel):
 
 
 class ConversationMessageCreate(BaseModel):
+    """Only user-authored messages may be submitted through the API.
+
+    Assistant messages are created exclusively by the validated AI exchange
+    pipeline; rejecting ``assistant`` here blocks fabricated history entries.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
-    role: Literal["user", "assistant"] = "user"
+    role: Literal["user"] = "user"
     content: str = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
 
     @field_validator("content")
@@ -74,6 +81,7 @@ class ConversationResponse(BaseModel):
     id: str
     title: str
     category: ApplianceCategory | None = None
+    appliance_id: str | None = None
     message_count: int
     created_at: UTCDateTime
     updated_at: UTCDateTime

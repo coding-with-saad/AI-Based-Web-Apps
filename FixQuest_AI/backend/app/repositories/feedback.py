@@ -61,6 +61,7 @@ class FeedbackRepository:
         diagnosis_id: ObjectId | None,
         skip: int,
         limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         query: dict[str, Any] = {}
         if review_status == "pending":
@@ -73,6 +74,26 @@ class FeedbackRepository:
             query["review_status"] = review_status
         if diagnosis_id is not None:
             query["diagnosis_id"] = diagnosis_id
+        if search and search.strip():
+            from app.repositories.search_utils import escape_regex
+
+            pattern = escape_regex(search)
+            clauses = [
+                query,
+                {
+                    "$or": [
+                        {"note": {"$regex": pattern, "$options": "i"}},
+                        {
+                            "corrected_category": {
+                                "$regex": pattern,
+                                "$options": "i",
+                            }
+                        },
+                        {"review_note": {"$regex": pattern, "$options": "i"}},
+                    ]
+                },
+            ]
+            query = {"$and": [clause for clause in clauses if clause]}
 
         total = self.collection.count_documents(query)
         cursor = (

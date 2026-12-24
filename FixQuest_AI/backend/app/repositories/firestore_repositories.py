@@ -20,7 +20,7 @@ technician seed keys, because Firestore has no unique indexes.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Iterable
 
 from bson import ObjectId
@@ -28,6 +28,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.core.time import utcnow
 from app.db.firestore_backend import Filter, Order
+from app.repositories.search_utils import query_tokens, search_tokens
 
 _ID_FIELDS = frozenset(
     {
@@ -305,6 +306,9 @@ class FirestoreApplianceRepository(_BaseFirestoreRepository):
             "status": "active",
             "created_at": now,
             "updated_at": now,
+            "search_tokens": search_tokens(
+                data.get("name"), data.get("brand"), data.get("model")
+            ),
         }
         doc_id = _new_id()
         self.backend.set(_user_path(owner_id, "appliances"), doc_id, document)
@@ -335,20 +339,10 @@ class FirestoreApplianceRepository(_BaseFirestoreRepository):
             filters.append(("status", "==", status))
         path = _user_path(owner_id, "appliances")
         order = [Order("created_at", True)]
-        if search:
-            documents = [
-                from_storage(doc)
-                for doc in self.backend.query(path, filters=filters, order=order)
-            ]
-            needle = search.strip().lower()
-            documents = [
-                doc
-                for doc in documents
-                if _matches_search(doc.get("name"), needle)
-                or _matches_search(doc.get("brand"), needle)
-                or _matches_search(doc.get("model"), needle)
-            ]
-            return _paginate(documents, skip, limit), len(documents)
+        filters.extend(
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        )
 
         total = self.backend.count(path, filters=filters)
         documents = [
@@ -367,9 +361,15 @@ class FirestoreApplianceRepository(_BaseFirestoreRepository):
         self, owner_id: ObjectId, appliance_id: ObjectId, updates: dict[str, Any]
     ) -> dict[str, Any] | None:
         path = _user_path(owner_id, "appliances")
-        if self.backend.get(path, str(appliance_id)) is None:
+        current = self.backend.get(path, str(appliance_id))
+        if current is None:
             return None
         payload = to_storage({**updates, "updated_at": utcnow()})
+        if {"name", "brand", "model"} & set(updates):
+            merged = {**current, **updates}
+            payload["search_tokens"] = search_tokens(
+                merged.get("name"), merged.get("brand"), merged.get("model")
+            )
         self.backend.update(path, str(appliance_id), payload)
         document = self.backend.get(path, str(appliance_id))
         return from_storage(document) if document else None
@@ -384,7 +384,16 @@ class FirestoreApplianceRepository(_BaseFirestoreRepository):
 
 class FirestoreDiagnosisRepository(_BaseFirestoreRepository):
     def create(self, owner_id: ObjectId, data: dict[str, Any]) -> dict[str, Any]:
-        document = {**to_storage(data), "owner_id": str(owner_id)}
+        snapshot = data.get("appliance_snapshot") or {}
+        document = {
+            **to_storage(data),
+            "owner_id": str(owner_id),
+            "search_tokens": search_tokens(
+                data.get("symptoms"),
+                data.get("input_summary"),
+                snapshot.get("name") if isinstance(snapshot, dict) else None,
+            ),
+        }
         doc_id = _new_id()
         self.backend.set(_user_path(owner_id, "diagnoses"), doc_id, document)
         return from_storage({**document, "_id": doc_id})
@@ -397,6 +406,13 @@ class FirestoreDiagnosisRepository(_BaseFirestoreRepository):
         )
         return from_storage(document) if document else None
 
+    def delete_by_owner(self, owner_id: ObjectId, diagnosis_id: ObjectId) -> bool:
+        path = _user_path(owner_id, "diagnoses")
+        if self.backend.get(path, str(diagnosis_id)) is None:
+            return False
+        self.backend.delete(path, str(diagnosis_id))
+        return True
+
     def list_by_owner(
         self,
         owner_id: ObjectId,
@@ -405,12 +421,17 @@ class FirestoreDiagnosisRepository(_BaseFirestoreRepository):
         urgency: str | None,
         skip: int,
         limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         filters: list[Filter] = []
         if appliance_id is not None:
             filters.append(("appliance_id", "==", str(appliance_id)))
         if urgency:
             filters.append(("urgency", "==", urgency))
+        filters.extend(
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        )
         path = _user_path(owner_id, "diagnoses")
         total = self.backend.count(path, filters=filters)
         documents = [
@@ -430,7 +451,13 @@ class FirestoreDiagnosisRepository(_BaseFirestoreRepository):
 
 
 class FirestoreMaintenanceRepository(_BaseFirestoreRepository):
-    def create(self, owner_id: ObjectId, data: dict[str, Any]) -> dict[str, Any]:
+    def create(
+        self,
+        owner_id: ObjectId,
+        data: dict[str, Any],
+        *,
+        document_id: ObjectId | None = None,
+    ) -> dict[str, Any]:
         now = utcnow()
         document = {
             **to_storage(data),
@@ -438,10 +465,21 @@ class FirestoreMaintenanceRepository(_BaseFirestoreRepository):
             "deleted_at": None,
             "created_at": now,
             "updated_at": now,
+            "search_tokens": search_tokens(
+                data.get("title"), data.get("description")
+            ),
         }
-        doc_id = _new_id()
-        self.backend.set(_user_path(owner_id, "maintenance_tasks"), doc_id, document)
-        return from_storage({**document, "_id": doc_id})
+        doc_id = str(document_id) if document_id is not None else _new_id()
+        path = _user_path(owner_id, "maintenance_tasks")
+
+        def _create(tx) -> dict[str, Any]:
+            existing = tx.get(path, doc_id)
+            if existing is not None:
+                return from_storage(existing)
+            tx.set(path, doc_id, document)
+            return from_storage({**document, "_id": doc_id})
+
+        return self.backend.run_transaction(_create)
 
     def get_by_id(
         self, owner_id: ObjectId, task_id: ObjectId
@@ -462,6 +500,7 @@ class FirestoreMaintenanceRepository(_BaseFirestoreRepository):
         due_before: datetime | None,
         skip: int,
         limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         filters: list[Filter] = []
         if status:
@@ -470,6 +509,10 @@ class FirestoreMaintenanceRepository(_BaseFirestoreRepository):
             filters.append(("appliance_id", "==", str(appliance_id)))
         if due_before is not None:
             filters.append(("due_date", "<=", due_before))
+        filters.extend(
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        )
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
@@ -489,6 +532,11 @@ class FirestoreMaintenanceRepository(_BaseFirestoreRepository):
         if not current or current.get("deleted_at"):
             return None
         payload = to_storage({**updates, "updated_at": utcnow()})
+        if "title" in updates or "description" in updates:
+            payload["search_tokens"] = search_tokens(
+                updates.get("title", current.get("title")),
+                updates.get("description", current.get("description")),
+            )
         self.backend.update(path, str(task_id), payload)
         document = self.backend.get(path, str(task_id))
         return from_storage(document) if document else None
@@ -516,12 +564,19 @@ class FirestoreMaintenanceRepository(_BaseFirestoreRepository):
 class FirestoreWarrantyRepository(_BaseFirestoreRepository):
     def create(self, owner_id: ObjectId, data: dict[str, Any]) -> dict[str, Any]:
         now = utcnow()
+        snapshot = data.get("appliance_snapshot") or {}
         document = {
             **to_storage(data),
             "owner_id": str(owner_id),
             "deleted_at": None,
             "created_at": now,
             "updated_at": now,
+            "search_tokens": search_tokens(
+                data.get("provider_name"),
+                data.get("policy_number"),
+                data.get("coverage_summary"),
+                snapshot.get("name") if isinstance(snapshot, dict) else None,
+            ),
         }
         doc_id = _new_id()
         self.backend.set(_user_path(owner_id, "warranties"), doc_id, document)
@@ -545,12 +600,34 @@ class FirestoreWarrantyRepository(_BaseFirestoreRepository):
         expiring_before: datetime | None,
         skip: int,
         limit: int,
+        status: str | None = None,
+        today: date | None = None,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         filters: list[Filter] = []
         if appliance_id is not None:
             filters.append(("appliance_id", "==", str(appliance_id)))
         if expiring_before is not None:
             filters.append(("expires_on", "<=", expiring_before))
+        if status:
+            today_value = today or datetime.now(timezone.utc).date()
+            today_dt = datetime.combine(today_value, time.min, tzinfo=timezone.utc)
+            window_dt = today_dt + timedelta(days=30)
+            if status == "not_started":
+                filters.append(("starts_on", ">", today_dt))
+            elif status == "expired":
+                filters.append(("expires_on", "<", today_dt))
+            elif status == "expiring_soon":
+                filters.append(("starts_on", "<=", today_dt))
+                filters.append(("expires_on", ">=", today_dt))
+                filters.append(("expires_on", "<=", window_dt))
+            elif status == "active":
+                filters.append(("starts_on", "<=", today_dt))
+                filters.append(("expires_on", ">", window_dt))
+        filters.extend(
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        )
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
@@ -570,6 +647,16 @@ class FirestoreWarrantyRepository(_BaseFirestoreRepository):
         if not current or current.get("deleted_at"):
             return None
         payload = to_storage({**updates, "updated_at": utcnow()})
+        searchable = {"provider_name", "policy_number", "coverage_summary", "appliance_snapshot"}
+        if searchable & set(updates):
+            merged = {**current, **updates}
+            snapshot = merged.get("appliance_snapshot") or {}
+            payload["search_tokens"] = search_tokens(
+                merged.get("provider_name"),
+                merged.get("policy_number"),
+                merged.get("coverage_summary"),
+                snapshot.get("name") if isinstance(snapshot, dict) else None,
+            )
         self.backend.update(path, str(warranty_id), payload)
         document = self.backend.get(path, str(warranty_id))
         return from_storage(document) if document else None
@@ -589,6 +676,31 @@ class FirestoreWarrantyRepository(_BaseFirestoreRepository):
 class FirestoreNotificationRepository(_BaseFirestoreRepository):
     """Owner-scoped notifications with transactional dedup-key uniqueness."""
 
+    def _claim_path(self) -> str:
+        return "reminder_generation_claims"
+
+    def claim_daily_generation(self, owner_id: ObjectId, day_key: str) -> bool:
+        claims = self._claim_path()
+        claim_id = f"{owner_id}:{day_key}"
+        document = {
+            "owner_id": str(owner_id),
+            "day": day_key,
+            "claimed_at": utcnow(),
+        }
+
+        def _claim(tx) -> bool:
+            if tx.get(claims, claim_id) is not None:
+                return False
+            tx.set(claims, claim_id, document)
+            return True
+
+        return self.backend.run_transaction(_claim)
+
+    def release_daily_generation(self, owner_id: ObjectId, day_key: str) -> None:
+        self.backend.delete(
+            self._claim_path(), f"{owner_id}:{day_key}"
+        )
+
     def create_if_absent(
         self, owner_id: ObjectId, data: dict[str, Any]
     ) -> tuple[dict[str, Any], bool]:
@@ -603,6 +715,9 @@ class FirestoreNotificationRepository(_BaseFirestoreRepository):
             "read_at": None,
             "created_at": now,
             "updated_at": now,
+            "search_tokens": search_tokens(
+                data.get("title"), data.get("message")
+            ),
         }
         doc_id = _new_id()
 
@@ -630,14 +745,33 @@ class FirestoreNotificationRepository(_BaseFirestoreRepository):
         return self.backend.run_transaction(_create)
 
     def list_by_owner(
-        self, owner_id: ObjectId, *, skip: int, limit: int
+        self,
+        owner_id: ObjectId,
+        *,
+        skip: int,
+        limit: int,
+        search: str | None = None,
+        unread: bool | None = None,
+        notification_type: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         path = _user_path(owner_id, "notifications")
-        total = self.backend.count(path)
+        filters: list[Filter] = []
+        if unread is True:
+            filters.append(("is_read", "==", False))
+        elif unread is False:
+            filters.append(("is_read", "==", True))
+        if notification_type:
+            filters.append(("type", "==", notification_type))
+        filters.extend(
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        )
+        total = self.backend.count(path, filters=filters)
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
                 path,
+                filters=filters,
                 order=[Order("created_at", True)],
                 offset=max(skip, 0),
                 limit=max(limit, 1),
@@ -722,6 +856,7 @@ class FirestoreFeedbackRepository(_BaseFirestoreRepository):
             "reviewed_at": None,
             "review_note": None,
             "created_at": utcnow(),
+            "search_tokens": search_tokens(note, corrected_category),
         }
         doc_id = _new_id()
 
@@ -763,28 +898,29 @@ class FirestoreFeedbackRepository(_BaseFirestoreRepository):
         diagnosis_id: ObjectId | None,
         skip: int,
         limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        documents = [
-            from_storage(doc) for doc in self.backend.query("feedback")
-        ]
+        filters: list[Filter] = []
         if diagnosis_id is not None:
-            documents = [
-                doc
-                for doc in documents
-                if str(doc.get("diagnosis_id")) == str(diagnosis_id)
-            ]
-        if review_status == "pending":
-            documents = [
-                doc
-                for doc in documents
-                if doc.get("review_status", "pending") == "pending"
-            ]
-        elif review_status:
-            documents = [
-                doc for doc in documents if doc.get("review_status") == review_status
-            ]
-        documents.sort(key=lambda doc: (doc["created_at"], doc["_id"]), reverse=True)
-        return _paginate(documents, skip, limit), len(documents)
+            filters.append(("diagnosis_id", "==", str(diagnosis_id)))
+        if review_status:
+            filters.append(("review_status", "==", review_status))
+        filters.extend(
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        )
+        total = self.backend.count("feedback", filters=filters)
+        documents = [
+            from_storage(doc)
+            for doc in self.backend.query(
+                "feedback",
+                filters=filters,
+                order=[Order("created_at", True)],
+                offset=max(skip, 0),
+                limit=max(limit, 1),
+            )
+        ]
+        return documents, total
 
     def review(
         self,
@@ -1036,6 +1172,7 @@ class FirestoreConversationRepository(_BaseFirestoreRepository):
             "message_count": 0,
             "created_at": now,
             "updated_at": now,
+            "search_tokens": search_tokens(data.get("title")),
         }
         doc_id = _new_id()
         deleted_id: str | None = None
@@ -1067,14 +1204,24 @@ class FirestoreConversationRepository(_BaseFirestoreRepository):
         return from_storage({**document, "_id": doc_id}), deleted_id
 
     def list_by_owner(
-        self, owner_id: ObjectId, *, skip: int, limit: int
+        self,
+        owner_id: ObjectId,
+        *,
+        skip: int,
+        limit: int,
+        search: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         path = _user_path(owner_id, "conversations")
-        total = self.backend.count(path)
+        filters: list[Filter] = [
+            ("search_tokens", "array_contains", token)
+            for token in query_tokens(search)
+        ]
+        total = self.backend.count(path, filters=filters)
         documents = [
             from_storage(doc)
             for doc in self.backend.query(
                 path,
+                filters=filters,
                 order=[Order("created_at", True)],
                 offset=max(skip, 0),
                 limit=max(limit, 1),
@@ -1132,11 +1279,59 @@ class FirestoreConversationRepository(_BaseFirestoreRepository):
             return None
         return from_storage({**message_doc, "_id": message_id})
 
+    def add_exchange_messages(
+        self,
+        owner_id: ObjectId,
+        conversation_id: ObjectId,
+        user_message: dict[str, Any],
+        assistant_message: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        path = _user_path(owner_id, "conversations")
+        messages_path = f"{path}/{conversation_id}/messages"
+        now = utcnow()
+        from datetime import timedelta
+
+        user_doc = {
+            **to_storage(user_message),
+            "created_at": now,
+        }
+        assistant_doc = {
+            **to_storage(assistant_message),
+            "created_at": now + timedelta(milliseconds=1),
+        }
+        user_id = _new_id()
+        assistant_id = _new_id()
+
+        def _append_pair(tx) -> bool:
+            current = tx.get(path, str(conversation_id))
+            if current is None:
+                return False
+            tx.set(messages_path, user_id, user_doc)
+            tx.set(messages_path, assistant_id, assistant_doc)
+            tx.update(
+                path,
+                str(conversation_id),
+                {
+                    "message_count": int(current.get("message_count", 0)) + 2,
+                    "updated_at": assistant_doc["created_at"],
+                },
+            )
+            return True
+
+        if not self.backend.run_transaction(_append_pair):
+            return None
+        return (
+            from_storage({**user_doc, "_id": user_id}),
+            from_storage({**assistant_doc, "_id": assistant_id}),
+        )
+
     def list_messages(
         self, owner_id: ObjectId, conversation_id: ObjectId
     ) -> list[dict[str, Any]]:
         path = f"{_user_path(owner_id, 'conversations')}/{conversation_id}/messages"
         return [
             from_storage(doc)
-            for doc in self.backend.query(path, order=[Order("created_at")])
+            for doc in self.backend.query(
+                path, order=[Order("created_at"), Order("_id")]
+            )
         ]

@@ -12,7 +12,7 @@ from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
 from app.core.time import utcnow
-from app.db.collections import NOTIFICATIONS
+from app.db.collections import NOTIFICATIONS, REMINDER_GENERATION_CLAIMS
 
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
@@ -28,7 +28,31 @@ class NotificationRepository:
     """All methods require an owner_id and scope queries by it."""
 
     def __init__(self, db: Database) -> None:
+        self.db = db
         self.collection = db[NOTIFICATIONS]
+        self.claims = db[REMINDER_GENERATION_CLAIMS]
+
+    def claim_daily_generation(self, owner_id: ObjectId, day_key: str) -> bool:
+        """Atomically claim the once-per-day reminder generation slot."""
+        claim_id = f"{owner_id}:{day_key}"
+        try:
+            self.claims.insert_one(
+                {
+                    "_id": claim_id,
+                    "owner_id": owner_id,
+                    "day": day_key,
+                    "claimed_at": utcnow(),
+                }
+            )
+        except DuplicateKeyError:
+            return False
+        return True
+
+    def release_daily_generation(self, owner_id: ObjectId, day_key: str) -> None:
+        """Release a failed claim so a later retry can recover the same day."""
+        self.claims.delete_one(
+            {"_id": f"{owner_id}:{day_key}", "owner_id": owner_id}
+        )
 
     def create_if_absent(
         self, owner_id: ObjectId, data: dict[str, Any]
@@ -74,8 +98,31 @@ class NotificationRepository:
         *,
         skip: int,
         limit: int,
+        search: str | None = None,
+        unread: bool | None = None,
+        notification_type: str | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        query = {"owner_id": owner_id}
+        query: dict[str, Any] = {"owner_id": owner_id}
+        if unread is True:
+            query["is_read"] = {"$ne": True}
+        elif unread is False:
+            query["is_read"] = True
+        if notification_type:
+            query["type"] = notification_type
+        if search and search.strip():
+            from app.repositories.search_utils import escape_regex
+
+            pattern = escape_regex(search)
+            search_clause = {
+                "$or": [
+                    {"title": {"$regex": pattern, "$options": "i"}},
+                    {"message": {"$regex": pattern, "$options": "i"}},
+                ]
+            }
+            if "$or" in query:
+                query = {"$and": [query, search_clause]}
+            else:
+                query.update(search_clause)
         total = self.collection.count_documents(query)
         cursor = (
             self.collection.find(query)

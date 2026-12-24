@@ -126,6 +126,7 @@ def list_diagnoses(
     urgency: str | None,
     skip: int,
     limit: int,
+    search: str | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     return repo.list_by_owner(
         owner_id,
@@ -133,6 +134,7 @@ def list_diagnoses(
         urgency=urgency,
         skip=skip,
         limit=limit,
+        search=search,
     )
 
 
