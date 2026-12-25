@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Iterable
+from typing import Any
 
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError

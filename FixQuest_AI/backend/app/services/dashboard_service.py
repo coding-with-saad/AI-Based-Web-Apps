@@ -7,11 +7,6 @@ from typing import Any
 
 from bson import ObjectId
 
-from app.repositories.appliances import ApplianceRepository
-from app.repositories.diagnoses import DiagnosisRepository
-from app.repositories.maintenance import MaintenanceRepository
-from app.repositories.notifications import NotificationRepository
-from app.repositories.warranties import WarrantyRepository
 from app.schemas.dashboard import DashboardSummaryResponse
 from app.schemas.maintenance import MaintenanceStatus, today_utc
 from app.schemas.warranties import WarrantyStatus

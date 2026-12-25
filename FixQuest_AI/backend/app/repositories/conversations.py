@@ -9,7 +9,6 @@ but the cap is already safe against concurrent requests within one process.
 from __future__ import annotations
 
 import threading
-from datetime import datetime
 from typing import Any
 
 from bson import ObjectId
@@ -152,7 +151,3 @@ class ConversationRepository:
         if document is None:
             return []
         return list(document.get("messages", []))
-
-
-def _unused(value: datetime) -> datetime:  # pragma: no cover - typing helper
-    return value
