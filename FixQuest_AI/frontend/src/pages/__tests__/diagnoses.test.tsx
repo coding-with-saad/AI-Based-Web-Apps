@@ -21,6 +21,7 @@ afterEach(() => {
 interface DiagnosisApiOptions {
   appliances?: Appliance[];
   appliancesError?: boolean;
+  applianceFailures?: number;
   history?: Diagnosis[];
   detail?: Diagnosis;
   detailStatus?: number;
@@ -29,6 +30,8 @@ interface DiagnosisApiOptions {
 }
 
 function stubDiagnosisApi(options: DiagnosisApiOptions = {}) {
+  let applianceFailures =
+    options.applianceFailures ?? (options.appliancesError ? Number.POSITIVE_INFINITY : 0);
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input));
@@ -40,7 +43,8 @@ function stubDiagnosisApi(options: DiagnosisApiOptions = {}) {
       }
 
       if (path.endsWith("/v1/appliances") && method === "GET") {
-        if (options.appliancesError) {
+        if (applianceFailures > 0) {
+          applianceFailures -= 1;
           return errorResponse("Server error.", 500, "INTERNAL_ERROR");
         }
         return jsonResponse(
@@ -180,6 +184,28 @@ describe("diagnosis history", () => {
 });
 
 describe("new diagnosis", () => {
+  it("shows an appliance-loading error and recovers when the user retries", async () => {
+    const fetchMock = stubDiagnosisApi({
+      appliances: [applianceFixture()],
+      applianceFailures: 1,
+    });
+    const user = userEvent.setup();
+    renderApp("/app/diagnoses/new");
+
+    expect(await screen.findByText("Appliances unavailable")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/which appliance/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByLabelText(/which appliance/i)).toBeInTheDocument();
+    const applianceRequests = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input).includes("/v1/appliances") &&
+        (init?.method ?? "GET") === "GET",
+    );
+    expect(applianceRequests).toHaveLength(2);
+  });
+
   it("guides through appliance and symptoms, shows analyzing state, and saves", async () => {
     let resolveCreate: (response: Response) => void = () => undefined;
     const created = diagnosisFixture({

@@ -208,6 +208,35 @@ describe("AI conversations", () => {
     expect(screen.getByLabelText("Your message")).toHaveValue("Still not cooling.");
   });
 
+  it("labels deterministic safety-only guidance and surfaces hazard warnings", async () => {
+    const safetyOnly = message({
+      id: "message-safety",
+      role: "assistant",
+      content: "Potential safety hazard detected from the described symptoms.",
+      diagnosis_id: "diagnosis-safety",
+      urgency: "emergency",
+      safety_flags: ["smoke"],
+      ai_generated: false,
+      ai_response: {
+        ...assistant.ai_response!,
+        summary: "Potential safety hazard detected from the described symptoms.",
+        urgency: "emergency",
+        safety_warnings: ["Smoke is a fire hazard. Leave the area and call emergency services."],
+      },
+    });
+    stubConversationApi({ messages: [message(), safetyOnly] });
+    renderApp("/app/conversations/conv-1");
+
+    expect(
+      await screen.findByText(/Deterministic safety-only guidance/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Safety notice")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Smoke is a fire hazard\. Leave the area/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Screening detected: smoke/)).toBeInTheDocument();
+  });
+
   it("deletes a conversation only after confirmation", async () => {
     const fetchMock = stubConversationApi();
     const user = userEvent.setup();
