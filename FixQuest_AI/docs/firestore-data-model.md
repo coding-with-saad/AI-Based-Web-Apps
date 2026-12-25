@@ -29,9 +29,10 @@ FastAPI service layer without changing API contracts.
 | `diagnoses` | `users/{owner_id}/diagnoses/{diagnosis_id}` | Owner-scoped; references `appliance_id` string. |
 | `maintenance_tasks` | `users/{owner_id}/maintenance_tasks/{task_id}` | Owner-scoped; soft delete = `deleted_at`. |
 | `warranties` | `users/{owner_id}/warranties/{warranty_id}` | Owner-scoped; soft delete = `deleted_at`. |
-| `conversations` | `users/{owner_id}/conversations/{conversation_id}` | Retention-capped (see below). Messages in a subcollection. |
-| — | `users/{owner_id}/conversations/{conversation_id}/messages/{message_id}` | Message body, role, optional `diagnosis_id`, `created_at`. |
-| `notifications` | `users/{owner_id}/notifications/{notification_id}` | Owner-scoped, in-app reminders. Generated lazily; dedup via `unique_keys`. |
+| `conversations` | `users/{owner_id}/conversations/{conversation_id}` | Retention-capped (see below). Optional `appliance_id` + `appliance_snapshot`. |
+| — | `users/{owner_id}/conversations/{conversation_id}/messages/{message_id}` | Message body, role, optional `diagnosis_id`, validated `ai_response`/`urgency`/`safety_flags`/`ai_generated`, `created_at`. |
+| `notifications` | `users/{owner_id}/notifications/{notification_id}` | Owner-scoped, in-app reminders. Generated lazily (once per owner per UTC day); dedup via `unique_keys`. |
+| — | `reminder_generation_claims/{owner_id}:{YYYY-MM-DD}` | Top-level deterministic daily claim document; deleted if generation raises. |
 | `technicians` | `technicians/{technician_id}` | Shared directory. `seed_key` uniqueness via `unique_keys`. |
 | `feedback` | `feedback/{feedback_id}` | One per `(owner_id, diagnosis_id)` via `unique_keys`. |
 | `audit_logs` | `audit_logs/{log_id}` | Append-only from the API's perspective. |
@@ -54,6 +55,32 @@ transaction that checks a deterministic key document first:
 Transactional read-then-write prevents duplicates under concurrency. The
 migration script seeds the same keys for existing records.
 
+## Search tokens (Phase 7)
+
+Firestore has no native substring search. Searchable owner-scoped documents
+(appliances, diagnoses, maintenance tasks, warranties, conversations,
+notifications) and `feedback` store a bounded, sorted, unique array of
+lowercase whole-word tokens in `search_tokens` on creation and on relevant
+updates (for example a feedback review note is indexed when reviewed). Queries
+use equality `array_contains` filters combined with owner paths and other
+filters, so no query loads all owner records into Python.
+
+Semantics and limits:
+
+- Matching is whole-word, case-insensitive. A query with multiple words
+  requires all tokens (`array_contains` per token). A query containing only
+  punctuation matches nothing.
+- Tokens longer than 40 characters are truncated; at most 8 query tokens are
+  used. Prefix/substring searches that work on MongoDB (escaped regex) may not
+  match on Firestore.
+- Documents written before Phase 7, or by external tooling, do not have
+  `search_tokens` and are not returned by Firestore `search`. A backfill or
+  migration rewrite is required to make legacy records searchable.
+- Filters (`status`, `urgency`, `unread`, `type`, derived warranty status,
+  `review_status`, maintenance `status`) still use normal stored fields.
+  Derived warranty status is pushed down as `starts_on`/`expires_on` range
+  filters, so it stays bounded and matches the MongoDB status derivation.
+
 ## Conversation retention (10 per account)
 
 - `POST /api/v1/conversations` counts the owner's conversations, deletes exactly
@@ -65,6 +92,15 @@ migration script seeds the same keys for existing records.
   repository and are capped identically.
 - `GET /api/v1/conversations` returns `retention_limit` and
   `retention_notice` for the UI.
+- `POST /api/v1/conversations` accepts optional `title`, `category`, and
+  `appliance_id`; a supplied appliance must exist in the owner's subcollection
+  (`404` otherwise), and its snapshot/context is stored with the conversation.
+  Messages are written to the messages subcollection. An exchange writes the
+  user and assistant messages in one transaction; if it fails, the newly
+  created diagnosis is deleted as compensation.
+- Public message creation accepts only `role="user"`; assistant messages are
+  written only by the validated AI exchange and must carry `ai_generated=true`
+  and a validated `ai_response` to be treated as trusted context.
 - Diagnoses, appliances, maintenance, warranties, feedback, technicians, and
   audit logs are never subject to this cap.
 

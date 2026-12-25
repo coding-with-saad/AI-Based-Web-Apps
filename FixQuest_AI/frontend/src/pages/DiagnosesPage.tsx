@@ -304,7 +304,7 @@ export function DiagnosesPage() {
       ) : !error && items.length === 0 ? (
         filtersActive ? (
           <EmptyState
-            icon={<Stethoscope aria-hidden="true" className="size-6" />}
+            icon={<SearchX aria-hidden="true" className="size-6" />}
             title="No diagnoses match these filters"
             description="Try a different search term, urgency level, or appliance, or view all diagnosis records."
             action={

@@ -49,6 +49,7 @@ import type {
 } from "../lib/api/types";
 import { useAuth } from "../lib/auth/AuthContext";
 import { formatDateTime } from "../lib/utils/date";
+import { parsePage, useListQuery } from "../lib/utils/queryState";
 
 type AdminTab = "overview" | "users" | "feedback" | "technicians" | "audit";
 
@@ -421,9 +422,12 @@ function UsersPanel({ onMutated }: PanelProps) {
 
 function FeedbackPanel({ onMutated }: PanelProps) {
   const { toast } = useToast();
+  const { params, update } = useListQuery();
+  const page = parsePage(params.get("page"));
+  const status = (params.get("review_status") ?? "") as ReviewStatus | "";
+  const search = params.get("search") ?? "";
+  const [searchInput, setSearchInput] = useState(search);
   const [data, setData] = useState<Page<Feedback>>(emptyPage<Feedback>());
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<ReviewStatus | "">("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -434,6 +438,10 @@ function FeedbackPanel({ onMutated }: PanelProps) {
   const [reviewing, setReviewing] = useState(false);
 
   useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
+
+  useEffect(() => {
     let current = true;
     setLoading(true);
     setError(null);
@@ -442,6 +450,7 @@ function FeedbackPanel({ onMutated }: PanelProps) {
         page,
         page_size: PAGE_SIZE,
         review_status: status || undefined,
+        search: search || undefined,
       })
       .then((response) => {
         if (current) {
@@ -462,7 +471,19 @@ function FeedbackPanel({ onMutated }: PanelProps) {
     return () => {
       current = false;
     };
-  }, [page, status, reloadKey]);
+  }, [page, status, search, reloadKey]);
+
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    update({ search: searchInput.trim() || undefined });
+  };
+
+  const clearFilters = () => {
+    setSearchInput("");
+    update({ search: undefined, review_status: undefined });
+  };
+
+  const filtersActive = Boolean(search || status);
 
   function openReview(feedback: Feedback, nextDecision: "approved" | "rejected") {
     setTarget(feedback);
@@ -506,22 +527,47 @@ function FeedbackPanel({ onMutated }: PanelProps) {
             diagnosis, AI output, or model training data.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <FormField id="admin-feedback-status" label="Review status" className="max-w-xs">
-            <Select
-              id="admin-feedback-status"
-              value={status}
-              onChange={(event) => {
-                setPage(1);
-                setStatus(event.target.value as ReviewStatus | "");
-              }}
-            >
-              <option value="">All feedback</option>
-              <option value="pending">Pending review</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-            </Select>
-          </FormField>
+        <CardContent className="space-y-4">
+          <form
+            onSubmit={applySearch}
+            role="search"
+            aria-label="Search and filter feedback"
+            className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_auto]"
+          >
+            <FormField id="admin-feedback-search" label="Search feedback">
+              <Input
+                id="admin-feedback-search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Note, category, or review note"
+                maxLength={120}
+              />
+            </FormField>
+            <FormField id="admin-feedback-status" label="Review status">
+              <Select
+                id="admin-feedback-status"
+                value={status}
+                onChange={(event) =>
+                  update({ review_status: event.target.value || undefined })
+                }
+              >
+                <option value="">All feedback</option>
+                <option value="pending">Pending review</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </Select>
+            </FormField>
+            <div className="flex items-end gap-2">
+              <Button type="submit" variant="secondary">
+                Search
+              </Button>
+              {filtersActive ? (
+                <Button type="button" variant="ghost" onClick={clearFilters}>
+                  Clear
+                </Button>
+              ) : null}
+            </div>
+          </form>
         </CardContent>
       </Card>
 
@@ -543,11 +589,24 @@ function FeedbackPanel({ onMutated }: PanelProps) {
       {loading ? (
         <LoadingState label="Loading feedback" />
       ) : error ? null : data.items.length === 0 ? (
-        <EmptyState
-          icon={<MessageSquareWarning aria-hidden="true" className="size-6" />}
-          title="No feedback in this view"
-          description="Feedback submitted on diagnosis results appears here for review."
-        />
+        filtersActive ? (
+          <EmptyState
+            icon={<Search aria-hidden="true" className="size-6" />}
+            title="No feedback matches these filters"
+            description="Try another search term or clear the review status filter."
+            action={
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<MessageSquareWarning aria-hidden="true" className="size-6" />}
+            title="No feedback in this view"
+            description="Feedback submitted on diagnosis results appears here for review."
+          />
+        )
       ) : (
         <ul className="space-y-3">
           {data.items.map((feedback) => (
@@ -615,7 +674,12 @@ function FeedbackPanel({ onMutated }: PanelProps) {
         <Pagination
           page={data.page}
           totalPages={data.total_pages}
-          onChange={setPage}
+          onChange={(nextPage) =>
+            update(
+              { page: nextPage > 1 ? nextPage : undefined },
+              { resetPage: false },
+            )
+          }
           label="Feedback pagination"
         />
       ) : null}

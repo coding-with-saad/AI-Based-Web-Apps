@@ -19,6 +19,11 @@
   and mapped to `409 CONFLICT`.
 - **Validation:** enforced by Pydantic at the API boundary; DB has index-level
   guarantees only (no schema-less trust).
+- **Search (`search?`):** server-side and owner-scoped. MongoDB performs an
+  escaped case-insensitive substring regex match. Firestore stores lowercase
+  whole-word `search_tokens` and queries with `array_contains` (see
+  `docs/firestore-data-model.md`), so prefix/substring results can differ and
+  legacy Firestore documents without tokens are not matched.
 - **Secrets:** password hashes only via Argon2id; never store plaintext secrets.
 
 ## 2. Enumerations (shared)
@@ -144,10 +149,20 @@ and all record timestamps are UTC datetimes. `is_overdue` and `is_upcoming`
 (pending task due within 7 days) are computed at read time, never stored.
 Completing a recurring task via `POST /maintenance/{id}/complete` creates the next
 pending occurrence (with the date advanced by calendar month, clamped to month
-length) once; this is scheduling only and does **not** send push/email/SMS
+length) once; spawning is idempotent via a deterministic child id and the stored
+`next_task_id` link (a retry recomputes the same id and returns the existing
+child). This is scheduling only and does **not** send push/email/SMS
 notifications. Editing `status` through `PUT` sets `completed_at` but does not
 schedule recurrence. `DELETE` is a soft delete (`deleted_at` set); records are
 retained but excluded from list/detail.
+
+`POST /maintenance/{id}/snooze` reschedules a `pending` task only: with
+`{ "due_date": "YYYY-MM-DD" }` it sets that date (past dates -> `422`), and with
+`{}` it defaults to today + 7 days (UTC). Recurrence, ownership, and audit
+semantics are unchanged; completed/skipped tasks return `409`. Curated
+category-specific task templates are served from in-code reference data
+(`GET /maintenance/templates`) and are not stored until the client creates a
+task through the normal validated endpoint.
 
 ### 3.5 `warranties`
 | Field | Type | Rules |
@@ -279,12 +294,53 @@ Indexes:
 
 Notes: notifications are generated lazily on authenticated notification
 requests (no scheduler) and inserted idempotently per owner + `dedup_key`.
+Generation is additionally claimed at most once per owner per UTC day through
+`reminder_generation_claims` (see §3.11); if generation raises, the claim is
+released so a retry the same day can recover. `GET /notifications/unread-count`
+is read-only and never generates reminders or claims a slot. List filters
+support `search` (title/message), `unread` (`true|false`), and `type`.
 Eligibility: overdue pending maintenance, pending maintenance due within 7 days
 (inclusive), and warranties with derived status `expiring_soon` within 30 days.
 Deleted records, pending-ineligible statuses, deleted/retired linked
 appliances, expired warranties, and `not_started` warranties produce no new
 reminders. Deleted tasks/warranties do not remove existing notifications.
 Notifications are in-app only; no email/SMS/push delivery is implemented.
+
+### 3.10 `conversations`
+| Field | Type | Rules |
+| --- | --- | --- |
+| `_id` | ObjectId | PK |
+| `owner_id` | ObjectId | required → `users._id` |
+| `title` | string | default `Troubleshooting session`, ≤120 |
+| `category` | string? | enum `appliance_category` |
+| `appliance_id` | ObjectId? | → owned `appliances._id`; validated at creation |
+| `appliance_snapshot` | object? | `{ name, category, brand?, model? }` captured at creation |
+| `messages` | object[] | embedded on MongoDB; subcollection on Firestore |
+| `message_count` | int | bounded message counter |
+| `created_at` / `updated_at` | datetime UTC | timestamps |
+
+Message fields: `_id`, `role` (`user` or `assistant`), `content`,
+`diagnosis_id?`, `ai_response?` (validated `AIAdvice`), `urgency?`,
+`safety_flags[]`, `ai_generated?`, `created_at`. The public message endpoint
+accepts `role="user"` only. Assistant turns are written only by the validated
+exchange pipeline with `ai_generated=true` and a validated `ai_response`; only
+user messages and such trusted assistant turns are passed back to the AI as
+context. The user/assistant pair from an exchange is persisted atomically and a
+newly created diagnosis is deleted as compensation if the message append fails.
+Retention is capped at the latest 10 conversations per owner (oldest is
+evicted on the 11th). Indexes: `{ owner_id: 1, created_at: 1 }`.
+
+### 3.11 `reminder_generation_claims`
+| Field | Type | Rules |
+| --- | --- | --- |
+| `_id` | string | `"{owner_id}:{YYYY-MM-DD}"` (UTC day key) |
+| `owner_id` | ObjectId | required |
+| `day` | string | UTC day key `YYYY-MM-DD` |
+| `claimed_at` | datetime UTC | set on insert |
+
+A deterministic `_id` makes the insert an atomic once-per-owner-per-day claim;
+the claim document is deleted if reminder generation fails. No extra index is
+required beyond the primary key.
 
 ## 4. AI response embed schema (`diagnoses.ai_response`)
 

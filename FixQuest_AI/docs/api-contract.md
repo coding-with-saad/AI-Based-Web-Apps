@@ -18,6 +18,11 @@
 - **Pagination:** query params `page` (≥1, default 1) and `page_size`
   (1–100, default 20); out-of-range values → `422`.
 - **Filtering/sorting:** only documented params; unknown params ignored.
+- **Search (`search?`):** server-side and owner-scoped where applicable.
+  MongoDB matches case-insensitive substrings with regex metacharacters
+  escaped; Firestore matches lowercase whole-word `search_tokens` (see
+  `docs/firestore-data-model.md`), so prefix/substring searches may differ.
+  Legacy Firestore documents without `search_tokens` are not matched.
 - **Versioning:** `/api/v1` is the canonical mount for the MVP; `/api` remains a
   compatibility alias for the same handlers. No other versions exist yet.
 
@@ -133,7 +138,8 @@ Response `200` same shape as `/me`. Never returns `password_hash`.
 
 ### `GET /api/appliances` — auth
 Query: `page`, `page_size`, `category?`, `status?` (`active|retired`),
-`search?` (matches name/brand/model). Always filtered by `owner_id`.
+`search?` (server-side match on name/brand/model). Always filtered by
+`owner_id` with bounded pagination.
 Response `200`: paginated list of appliance objects.
 
 ### `POST /api/appliances` — auth
@@ -160,6 +166,39 @@ Soft delete → `200`:
 The document is retained and still readable by the owner (for history);
 historical diagnoses are preserved via snapshots/references. Default list shows
 `active` only; use `?status=retired` to see archived items.
+
+## 5.1 Dashboard summary (owner-scoped)
+
+### `GET /api/dashboard/summary` - auth
+
+One bounded, owner-scoped call replaces the previous multi-request dashboard
+load. Returns truthful counts plus short recent lists (no placeholder zeroes):
+
+```json
+{
+  "active_appliances": 2,
+  "archived_appliances": 1,
+  "pending_maintenance": 3,
+  "maintenance_due_soon": 1,
+  "maintenance_overdue": 1,
+  "warranties_total": 4,
+  "warranties_expiring_soon": 1,
+  "warranties_expired": 1,
+  "diagnoses_total": 7,
+  "unread_notifications": 2,
+  "recent_appliances": [],
+  "recent_maintenance": [],
+  "recent_diagnoses": [],
+  "expiring_warranties": []
+}
+```
+
+`recent_appliances` (latest 4 active), `recent_maintenance` (latest 5 pending),
+`recent_diagnoses` (latest 4), and `expiring_warranties` (latest 3 with derived
+status `expiring_soon`) are bounded. The endpoint is read-only and never
+triggers reminder generation. Overdue tasks are excluded from
+`maintenance_due_soon` (it counts pending tasks due today through the next 7
+days). The UI label "upcoming maintenance" uses this due-soon count.
 
 ## 6. Diagnoses (owner-scoped) + AI
 
@@ -251,7 +290,8 @@ safety-only response (clearly labeled, `professional_help_recommended=true`),
 not an AI diagnosis.
 
 ### `GET /api/diagnoses` — auth
-Query: `page`, `page_size`, `appliance_id?`, `urgency?`. Owner-scoped, newest
+Query: `page`, `page_size`, `appliance_id?`, `urgency?`, `search?` (matches
+symptoms, input summary, or appliance snapshot name). Owner-scoped, newest
 first. Returns a `Page` envelope of diagnosis objects (same shape as above).
 Invalid `appliance_id` → `422`; invalid `urgency` → `422`.
 
@@ -262,29 +302,41 @@ the snapshot is stored on the diagnosis.
 
 ### 6.3 AI troubleshooting conversations (owner-scoped, retention-capped)
 
-- `POST /api/conversations` — auth. Body: `title?` (≤120 chars), `category?`
-  (appliance enum). Creates a conversation. If the caller already has 10, the
-  oldest one is permanently deleted first (exactly one eviction on the 11th).
-  Returns `201` with the conversation detail (`messages: []`).
-- `GET /api/conversations` — auth. `page`, `page_size`. Newest first. Returns
-  `{ items, total, retention_limit, retention_notice }`.
-- `GET /api/conversations/{id}` — auth. Returns the conversation and its
+- `POST /api/conversations` - auth. Body: `title?` (<=120 chars), `category?`
+  (appliance enum), `appliance_id?`. If `appliance_id` is supplied it must be a
+  valid ObjectId owned by the caller (`404` otherwise); the server snapshots
+  `{ name, category, brand?, model? }` and derives `category` from the
+  appliance when omitted. Creates a conversation and returns `201` with the
+  conversation detail (`messages: []`, including `appliance_id`). If the caller
+  already has 10, the oldest one is permanently deleted first (exactly one
+  eviction on the 11th).
+- `GET /api/conversations` - auth. `page`, `page_size`, `search?` (title).
+  Newest first. Returns `{ items, total, retention_limit, retention_notice }`.
+- `GET /api/conversations/{id}` - auth. Returns the conversation and its
   messages, or `404` for invalid ids and cross-user access.
-- `POST /api/conversations/{id}/messages` — auth. Body:
-  `{ "role": "user"|"assistant", "content": "..." }` (content ≤4000 chars).
-  Returns `201` with the created message. Cross-user writes → `404`.
-- `POST /api/conversations/{id}/exchange` — auth. Body: `{ "content": "..." }`
-  (≤4000 chars). Runs the validated, safety-screened AI pipeline using the
-  conversation's category and a compact tail of prior messages as context.
-  Returns `201` with `{ user_message, assistant_message, diagnosis }`. The
-  assistant message carries the structured `ai_response`, `urgency`,
-  `safety_flags`, `ai_generated`, and a `diagnosis_id`; that saved diagnosis is
-  owner-scoped and accepts the normal feedback endpoint. If the provider is
-  unavailable, returns `503 AI_UNAVAILABLE` and saves nothing (no fabricated
-  answer). Hazardous input can return deterministic safety-only guidance
-  (`ai_generated: false`). Cross-user access → `404`.
-- `DELETE /api/conversations/{id}` — auth. Deletes one conversation the caller
-  owns; `204` on success, `404` otherwise.
+- `POST /api/conversations/{id}/messages` - auth. Body:
+  `{ "role": "user", "content": "..." }` (content <=4000 chars). Only
+  `role="user"` is accepted; `assistant`, `system`, or any other role is
+  rejected with `422` because assistant turns may only come from the validated
+  AI pipeline. Returns `201` with the created message. Cross-user writes -> `404`.
+- `POST /api/conversations/{id}/exchange` - auth. Body: `{ "content": "..." }`
+  (<=4000 chars). Runs the validated, safety-screened AI pipeline using the
+  linked appliance context/snapshot (when present), the conversation category,
+  and a compact tail of prior messages as context. Only user messages and
+  assistant messages that are `ai_generated: true` with a non-null
+  `ai_response` that re-validates as `AIAdvice` are included in model context;
+  unvalidated/injected assistant records are ignored. Returns `201` with
+  `{ user_message, assistant_message, diagnosis }`. The user/assistant pair is
+  appended atomically; if that append fails the newly created diagnosis is
+  deleted as compensation. The assistant message carries the structured
+  `ai_response`, `urgency`, `safety_flags`, `ai_generated`, and a
+  `diagnosis_id`; that saved diagnosis is owner-scoped, records the linked
+  `appliance_id`/`appliance_snapshot`, and accepts the normal feedback
+  endpoint. If the provider is unavailable, returns `503 AI_UNAVAILABLE` and
+  saves nothing (no fabricated answer). Hazardous input can return deterministic
+  safety-only guidance (`ai_generated: false`). Cross-user access -> `404`.
+- `DELETE /api/conversations/{id}` - auth. Deletes one conversation the caller
+  owns (including Firestore messages); `204` on success, `404` otherwise.
 
 Retention applies only to conversations. Diagnoses, appliances, maintenance
 tasks, warranties, feedback, technicians, and audit logs are not capped.
@@ -314,8 +366,9 @@ timestamps are UTC datetimes. Due indicators are computed server-side.
 
 ### `GET /api/maintenance` — auth
 Query: `page`, `page_size`, `status?` (`pending|completed|skipped`),
-`appliance_id?`, `due_before?` (date, inclusive). Paginated, ordered by
-`due_date` ascending then `created_at`. Invalid `appliance_id`/date → `422`.
+`appliance_id?`, `due_before?` (date, inclusive), `search?` (title or
+description). Paginated, ordered by `due_date` ascending then `created_at`.
+Invalid `appliance_id`/date → `422`.
 
 ### `POST /api/maintenance` — auth
 Request:
@@ -349,7 +402,19 @@ Response `201` task object:
 `is_overdue` = pending and due before today. `is_upcoming` = pending and due
 within the next 7 days (inclusive of today). `days_until_due` is signed.
 
-### `GET /api/maintenance/{id}` — auth
+### `GET /api/maintenance/templates` - auth
+Returns curated, category-specific care task templates (no owner data):
+```json
+{ "items": [ { "id": "ac-filter", "category": "air_conditioner",
+  "title": "Clean or replace the AC filter", "description": "...",
+  "recurrence": "quarterly", "default_offset_days": 0 } ] }
+```
+Optional `category?` filters the list; an unknown category returns `422`.
+Templates are suggestions only and are not stored until the client creates
+a task through `POST /api/maintenance` (which still validates ownership,
+dates, recurrence, and audit rules normally).
+
+### `GET /api/maintenance/{id}` - auth
 Task or `404` (invalid/unknown/foreign ids).
 
 ### `PUT /api/maintenance/{id}` — auth
@@ -367,7 +432,14 @@ creates the **next pending occurrence** (date advanced by calendar month,
 clamped to month length) exactly once. Completing an already completed task or
 a skipped task → `409 CONFLICT`. Response `200` task.
 
-### `DELETE /api/maintenance/{id}` — auth
+### `POST /api/maintenance/{id}/snooze` - auth
+Request: `{ "due_date": "YYYY-MM-DD" }`; body may be `{}` to snooze for the
+default 7 days from today (UTC). Reschedules a `pending` task's `due_date`
+and keeps its ownership, recurrence, and audit semantics. A past date returns
+`422`; snoozing a `completed` or `skipped` task returns `409 CONFLICT`;
+unknown/foreign ids return `404`. Response `200` updated task.
+
+### `DELETE /api/maintenance/{id}` - auth
 Soft-deletes the owner's task (record retained, hidden from list/detail). `204`;
 unknown/foreign ids → `404`.
 
@@ -379,8 +451,10 @@ unknown/foreign ids → `404`.
 
 ### `GET /api/warranties` — auth
 Query: `page`, `page_size`, `appliance_id?`, `expiring_before?` (date,
-inclusive). Paginated, ordered by `expires_on` ascending. Invalid
-`appliance_id`/date → `422`.
+inclusive), `status?` (server-derived: `active`, `expiring_soon`, `expired`,
+`not_started`), `search?` (provider name, policy number, coverage summary, or
+appliance snapshot name). Paginated, ordered by `expires_on` ascending.
+Invalid `appliance_id`/date/status → `422`.
 
 ### `POST /api/warranties` — auth
 Request:
@@ -449,8 +523,8 @@ Soft-deletes the owner's warranty (record retained, hidden from list/detail).
 ## 9.1 In-app notifications (owner-scoped, in-app only)
 
 > In-app only. No email, SMS, or push delivery exists, and no background
-> scheduler runs. Eligible reminders are generated lazily and idempotently
-> during authenticated notification requests.
+> scheduler runs. Eligible reminders are generated lazily at most once per
+> owner per UTC day when an authenticated request triggers generation.
 
 Enums: `notification_type`: `maintenance_due`,
 `overdue_maintenance`, `warranty_expiry`; `notification_source_type`:
@@ -485,30 +559,39 @@ Eligibility and deduplication:
   warranties are skipped. Unlinked tasks/warranties remain eligible.
 - Duplicate generation for the same owner + dedup key is a no-op, including
   under concurrent requests.
+- Generation is claimed once per owner per UTC day (MongoDB collection
+  `reminder_generation_claims`; Firestore top-level
+  `reminder_generation_claims`). If generation raises, the claim is released so
+  a later retry the same day can recover. A successful claim is not re-scanned
+  until the next UTC day even if new eligible records were added meanwhile.
 
-### `GET /api/notifications` — auth
-Query: `page`, `page_size`. Paginated newest first. Triggers reminder
-generation for the caller before listing. Response `200`: paginated
-notifications envelope.
+### `GET /api/notifications` - auth
+Query: `page`, `page_size`, `search?` (title or message), `unread?`
+(`true|false`), `type?` (`maintenance_due|overdue_maintenance|warranty_expiry`).
+Paginated newest first. Triggers daily-throttled reminder generation for the
+caller before listing. Response `200`: paginated notifications envelope.
 
-### `GET /api/notifications/unread-count` — auth
-Triggers reminder generation, then returns `200`:
+### `GET /api/notifications/unread-count` - auth
+Read-only. Never generates reminders or claims a generation slot; returns
+`200`:
 ```json
 { "unread_count": 2 }
 ```
 
-### `POST /api/notifications/generate` — auth
-Explicitly triggers reminder generation (idempotent) and returns `200`:
+### `POST /api/notifications/generate` - auth
+Explicitly attempts reminder generation for the caller. Returns `200`:
 ```json
 { "created": 1, "unread_count": 3 }
 ```
+Returns `created: 0` when today's claim already exists. The same once-per-day
+claim applies to the list endpoint above.
 
-### `POST /api/notifications/{id}/read` — auth
+### `POST /api/notifications/{id}/read` - auth
 Marks one owned notification read. Idempotent: re-reading preserves the
 original `read_at`. Returns `200` with the notification object;
-invalid/unknown/foreign ids → `404`.
+invalid/unknown/foreign ids -> `404`.
 
-### `POST /api/notifications/read-all` — auth
+### `POST /api/notifications/read-all` - auth
 Marks all owned unread notifications read. Returns `200`:
 ```json
 { "updated": 2, "unread_count": 0 }
@@ -583,7 +666,8 @@ Bounded count-only aggregates:
 
 ### `GET /api/admin/feedback` — admin
 Query: `page`, `page_size`, `review_status?` (`pending|approved|rejected`),
-`diagnosis_id?`. Paginated newest first. Includes feedback content, owner id,
+`diagnosis_id?`, `search?` (feedback note, corrected category, or review
+note). Paginated newest first. Includes feedback content, owner id,
 and review fields; no user email/password data.
 
 ### `POST /api/admin/feedback/{id}/review` — admin

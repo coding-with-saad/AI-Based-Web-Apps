@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import type { FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Plus, Search, SearchX } from "lucide-react";
 
 import { ApplianceCard } from "../components/appliances/ApplianceCard";
@@ -179,7 +177,8 @@ export function AppliancesPage() {
       });
       setActionTarget(null);
       if (items.length === 1 && page > 1) {
-        setPage((current) => Math.max(1, current - 1));
+        const target = Math.max(1, page - 1);
+        update({ page: target > 1 ? target : undefined }, { resetPage: false });
       } else {
         refresh();
       }
@@ -207,7 +206,7 @@ export function AppliancesPage() {
 
   const summary = useMemo(() => {
     if (loading) {
-      return "Loading appliances…";
+      return "Loading appliances...";
     }
     const noun = pageData.total === 1 ? "appliance" : "appliances";
     const statusLabel = status === "active" ? "active" : "archived";
@@ -231,7 +230,7 @@ export function AppliancesPage() {
 
       <form
         className="rounded-card border border-line bg-surface p-4 shadow-soft"
-        onSubmit={handleSearch}
+        onSubmit={applySearch}
         role="search"
         aria-label="Filter appliances"
       >

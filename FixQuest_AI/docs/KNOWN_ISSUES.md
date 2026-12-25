@@ -1,6 +1,6 @@
 # FixQuest AI — Known Issues and Limitations
 
-Last updated: 2026-12-24 (Phase 6). Nothing here is hidden by the UI; each item
+Last updated: 2026-12-25 (Phase 7). Nothing here is hidden by the UI; each item
 is either documented behavior or an unresolved limitation.
 
 ## Security / infrastructure
@@ -27,9 +27,13 @@ is either documented behavior or an unresolved limitation.
 
 ## Data / consistency
 
-9. **Conversation exchange is not atomic across collections.** The diagnosis
-    and two messages are separate writes; a mid-sequence failure can leave
-    partial state.
+9. **Conversation exchange spans collections.** The two messages are written
+    atomically (MongoDB single update; Firestore transaction) and a failed
+    append deletes the newly created diagnosis as compensation, but there is
+    no distributed transaction across `diagnoses`, `conversations`, and the AI
+    provider call. In a process crash between diagnosis creation and the
+    compensating delete, an orphan diagnosis with no conversation turn can
+    remain. Legacy conversations retain at most the latest 10.
 10. **MongoDB remains the default backend** (`DATA_BACKEND=mongodb`) and legacy
     auth remains the default (`AUTH_MODE=legacy`) until the production cutover.
     The target architecture requires `firestore` plus `dual`/`firebase`.
@@ -43,26 +47,39 @@ is either documented behavior or an unresolved limitation.
 ## Features / product
 
 14. **Warranty documents are metadata only.** No uploads or secure file storage.
-15. **No email, SMS, or push delivery.** Notifications are in-app only. Eligible
-    reminders are generated lazily and idempotently during authenticated
-    notification requests (no background scheduler), so new reminders appear
-    only after the app calls a notification endpoint. Existing notifications
-    remain after the source task or warranty is soft-deleted.
-16. **No technician booking or pricing.** The directory is informational.
-17. **AI requires configuration.** Without a provider key the API returns
+15. **No email, SMS, or push delivery; no background scheduler.**
+    Notifications are in-app only. Reminder generation is triggered lazily by
+    `GET /api/v1/notifications` and explicit `POST /api/v1/notifications/generate`
+    and is claimed at most once per owner per UTC day (read-only
+    `unread-count` never generates). New eligible records added after a
+    successful daily generation are not scanned until the next UTC day, so a
+    new reminder may appear later than its eligibility window if no request
+    happens on that day. Existing notifications remain after the source task or
+    warranty is soft-deleted.
+16. **Search differs by backend.** MongoDB search is escaped case-insensitive
+    substring matching; Firestore search uses stored lowercase whole-word
+    `search_tokens` with `array_contains`, so prefix/substring queries may not
+    match, at most 8 query tokens are used, and legacy Firestore documents
+    created before Phase 7 (or written externally) without `search_tokens` are
+    not found until backfilled. External full-text search/ranking is out of
+    scope.
+17. **No technician booking or pricing.** The directory is informational.
+18. **AI requires configuration.** Without a provider key the API returns
     `503 AI_UNAVAILABLE` (hazardous input may still get safety-only guidance).
-18. **No public first-admin creation endpoint.** Promotion is a database
-    operation for demo/development environments.
+19. **No public first-admin creation endpoint.** Promotion is a database
+    operation for demo/development environments. No analytics charts, AI
+    streaming, conversation rename/regenerate, advanced sort controls, or
+    external search were added in Phase 7.
 
 ## Verification gaps
 
-19. No browser end-to-end suite (no Playwright/Cypress).
-20. No real-device viewport matrix; responsiveness reviewed from layout code and
+20. No browser end-to-end suite (no Playwright/Cypress).
+21. No real-device viewport matrix; responsiveness reviewed from layout code and
     jsdom tests.
-21. No screen-reader testing or automated axe conformance run.
-22. No Lighthouse/load/penetration testing.
-23. No production deployment or post-deploy smoke test.
-24. Firestore index/rules deployment was not performed in Phase 6. The rejected
+22. No screen-reader testing or automated axe conformance run.
+23. No Lighthouse/load/penetration testing.
+24. No production deployment or post-deploy smoke test.
+25. Firestore index/rules deployment was not performed in Phase 6. The rejected
     single-field `appliances/status/COLLECTION_GROUP` entry was removed from
     `firestore.indexes.json` and local config tests pass; no notification
     composite indexes are required because notification queries are
@@ -70,8 +87,11 @@ is either documented behavior or an unresolved limitation.
 
 ## Performance notes
 
-- Main frontend bundle: 425.63 KB (131.85 KB gzip) after route-level code
-  splitting; no Vite chunk-size warning. The Notification center is a separate
-  lazy route chunk (6.06 KB / 2.41 KB gzip).
-- Firestore lists use count aggregation and pushed-down pagination where safe;
-  Python-side filtering remains for search and soft-delete semantics.
+- Main frontend bundle (Phase 7 build): 425.91 KB (131.94 KB gzip) after
+  route-level code splitting; no Vite chunk-size warning. The Maintenance page
+  remains the largest lazy route chunk (21.09 KB / 6.54 KB gzip).
+- MongoDB search uses escaped regex inside owner-scoped queries; Firestore
+  search uses indexed `search_tokens` `array_contains` filters. Firestore
+  lists still use count aggregation and pushed-down pagination; Python-side
+  soft-delete filtering remains where a `deleted_at` marker is not indexed as an
+  equality filter.

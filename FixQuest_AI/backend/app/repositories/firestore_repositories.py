@@ -856,7 +856,7 @@ class FirestoreFeedbackRepository(_BaseFirestoreRepository):
             "reviewed_at": None,
             "review_note": None,
             "created_at": utcnow(),
-            "search_tokens": search_tokens(note, corrected_category),
+            "search_tokens": search_tokens(note, corrected_category, None),
         }
         doc_id = _new_id()
 
@@ -932,6 +932,7 @@ class FirestoreFeedbackRepository(_BaseFirestoreRepository):
     ) -> dict[str, Any] | None:
         if self.backend.get("feedback", str(feedback_id)) is None:
             return None
+        current = from_storage(self.backend.get("feedback", str(feedback_id)))
         self.backend.update(
             "feedback",
             str(feedback_id),
@@ -940,6 +941,11 @@ class FirestoreFeedbackRepository(_BaseFirestoreRepository):
                 "reviewed_by": str(reviewer_id),
                 "reviewed_at": utcnow(),
                 "review_note": note,
+                "search_tokens": search_tokens(
+                    current.get("note"),
+                    current.get("corrected_category"),
+                    note,
+                ),
             },
         )
         document = self.backend.get("feedback", str(feedback_id))

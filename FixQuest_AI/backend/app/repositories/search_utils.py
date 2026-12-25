@@ -54,6 +54,11 @@ def query_tokens(search: str | None) -> list[str]:
             tokens.append(token)
         if len(tokens) >= _MAX_QUERY_TOKENS:
             break
+    if not tokens and search and search.strip():
+        # Non-empty search made only of punctuation/non-word characters can
+        # never match a stored token. Use an impossible token instead of an
+        # empty filter list so Firestore returns no matches, not every record.
+        return [""]
     return tokens
 
 
