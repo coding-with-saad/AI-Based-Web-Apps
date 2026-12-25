@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import {
   AlertTriangle,
   CalendarCheck2,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   SearchX,
   SkipForward,
   Trash2,
@@ -28,10 +30,11 @@ import { Button } from "../components/ui/Button";
 import { Card, CardTitle, StatCard } from "../components/ui/Card";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Select } from "../components/ui/Input";
+import { Input, Select } from "../components/ui/Input";
 import { SkeletonCard } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { ApiError } from "../lib/api/client";
+import { useListQuery, parsePage } from "../lib/utils/queryState";
 import { appliancesApi, maintenanceApi } from "../lib/api/endpoints";
 import type {
   Appliance,
@@ -76,9 +79,13 @@ export function MaintenancePage() {
   const { toast } = useToast();
   const [items, setItems] = useState<MaintenanceTask[]>([]);
   const [pageData, setPageData] = useState<Page<MaintenanceTask>>(emptyPage);
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<MaintenanceStatus | "">("");
-  const [applianceFilter, setApplianceFilter] = useState("");
+  const { params, update } = useListQuery();
+  const page = parsePage(params.get("page"));
+  const status = (params.get("status") ?? "") as MaintenanceStatus | "";
+  const applianceFilter = params.get("appliance_id") ?? "";
+  const search = params.get("search") ?? "";
+  const [searchInput, setSearchInput] = useState(search);
+  const [snoozingId, setSnoozingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -89,6 +96,19 @@ export function MaintenancePage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<MaintenanceTask | null>(null);
+  const [prefillApplianceId, setPrefillApplianceId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
+
+  useEffect(() => {
+    if (params.get("new") === "1") {
+      setEditing(null);
+      setPrefillApplianceId(params.get("appliance_id") ?? undefined);
+      setFormOpen(true);
+    }
+  }, [params]);
   const [actionTarget, setActionTarget] = useState<MaintenanceTask | null>(null);
   const [actionType, setActionType] = useState<ActionType>("complete");
   const [actionLoading, setActionLoading] = useState(false);
@@ -127,6 +147,7 @@ export function MaintenancePage() {
         page_size: PAGE_SIZE,
         status: status || undefined,
         appliance_id: applianceFilter || undefined,
+        search: search || undefined,
       })
       .then((data) => {
         if (current) {
@@ -151,7 +172,7 @@ export function MaintenancePage() {
     return () => {
       current = false;
     };
-  }, [page, status, applianceFilter, refreshKey]);
+  }, [page, status, applianceFilter, search, refreshKey]);
 
   useEffect(() => {
     let current = true;
@@ -204,7 +225,17 @@ export function MaintenancePage() {
     };
   }, [refreshKey]);
 
-  const filtersActive = Boolean(status || applianceFilter);
+  const filtersActive = Boolean(status || applianceFilter || search);
+
+  const setPage = useCallback(
+    (value: number) => update({ page: value > 1 ? value : undefined }, { resetPage: false }),
+    [update],
+  );
+
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    update({ search: searchInput.trim() || undefined });
+  };
 
   const refresh = useCallback(() => {
     setRefreshKey((current) => current + 1);
@@ -225,6 +256,7 @@ export function MaintenancePage() {
 
   const openCreate = () => {
     setEditing(null);
+    setPrefillApplianceId(undefined);
     setFormOpen(true);
   };
 
@@ -235,9 +267,13 @@ export function MaintenancePage() {
 
   const handleSaved = (_task: MaintenanceTask, created: boolean) => {
     if (created) {
-      setStatus("");
-      setApplianceFilter("");
-      setPage(1);
+      update({
+        status: undefined,
+        appliance_id: undefined,
+        search: undefined,
+        page: undefined,
+      });
+      setSearchInput("");
     }
     refresh();
   };
@@ -268,7 +304,7 @@ export function MaintenancePage() {
       });
       setDeleteTarget(null);
       if (items.length === 1 && page > 1) {
-        setPage((current) => Math.max(1, current - 1));
+        setPage(Math.max(1, page - 1));
       } else {
         refresh();
       }
@@ -312,7 +348,7 @@ export function MaintenancePage() {
       });
       setActionTarget(null);
       if (items.length === 1 && page > 1) {
-        setPage((current) => Math.max(1, current - 1));
+        setPage(Math.max(1, page - 1));
       } else {
         refresh();
       }
@@ -326,9 +362,34 @@ export function MaintenancePage() {
   };
 
   const clearFilters = () => {
-    setStatus("");
-    setApplianceFilter("");
-    setPage(1);
+    setSearchInput("");
+    update({
+      status: undefined,
+      appliance_id: undefined,
+      search: undefined,
+      page: undefined,
+    });
+  };
+
+  const handleSnooze = async (task: MaintenanceTask) => {
+    setSnoozingId(task.id);
+    try {
+      await maintenanceApi.snooze(task.id);
+      toast({
+        title: "Task snoozed",
+        description: `${task.title} is due again in 7 days.`,
+        variant: "success",
+      });
+      refresh();
+    } catch (cause) {
+      toast({
+        title: "Could not snooze this task",
+        description: messageOf(cause, "Please try again."),
+        variant: "error",
+      });
+    } finally {
+      setSnoozingId(null);
+    }
   };
 
   const summaryText = useMemo(() => {
@@ -339,6 +400,7 @@ export function MaintenancePage() {
     const suffixes = [
       status ? `marked ${status}` : "",
       applianceFilter ? "for the selected appliance" : "",
+      search ? `matching "${search}"` : "",
     ].filter(Boolean);
     return `${pageData.total} ${noun}${suffixes.length ? ` ${suffixes.join(" ")}` : ""}`;
   }, [loading, pageData.total, status, applianceFilter]);
@@ -438,8 +500,35 @@ export function MaintenancePage() {
         )}
       </div>
 
-      <div className="rounded-card border border-line bg-surface p-4 shadow-soft">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[14rem_minmax(0,1fr)_auto]">
+      <form
+        className="rounded-card border border-line bg-surface p-4 shadow-soft"
+        onSubmit={applySearch}
+        role="search"
+        aria-label="Filter maintenance tasks"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_12rem_14rem_auto]">
+          <div>
+            <label
+              htmlFor="maintenance-search"
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              Search
+            </label>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+              />
+              <Input
+                id="maintenance-search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Search title or description"
+                className="pl-9"
+                maxLength={120}
+              />
+            </div>
+          </div>
           <div>
             <label
               htmlFor="maintenance-status-filter"
@@ -450,10 +539,9 @@ export function MaintenancePage() {
             <Select
               id="maintenance-status-filter"
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as MaintenanceStatus | "");
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ status: event.target.value || undefined })
+              }
             >
               <option value="">All statuses</option>
               <option value="pending">Pending</option>
@@ -472,10 +560,9 @@ export function MaintenancePage() {
             <Select
               id="maintenance-appliance-filter"
               value={applianceFilter}
-              onChange={(event) => {
-                setApplianceFilter(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ appliance_id: event.target.value || undefined })
+              }
             >
               <option value="">All appliances</option>
               {appliances.map((appliance) => (
@@ -486,9 +573,12 @@ export function MaintenancePage() {
             </Select>
           </div>
 
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
+            <Button type="submit" variant="secondary">
+              Search
+            </Button>
             {filtersActive ? (
-              <Button variant="ghost" onClick={clearFilters}>
+              <Button type="button" variant="ghost" onClick={clearFilters}>
                 Clear filters
               </Button>
             ) : null}
@@ -498,7 +588,7 @@ export function MaintenancePage() {
           Due dates are calendar dates. Overdue and upcoming labels come from the
           server; no background notification is sent.
         </p>
-      </div>
+      </form>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted" aria-live="polite">
@@ -607,6 +697,16 @@ export function MaintenancePage() {
                           <SkipForward aria-hidden="true" className="size-4" />
                           Skip
                         </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => void handleSnooze(task)}
+                          loading={snoozingId === task.id}
+                          aria-label={`Snooze ${task.title} for 7 days`}
+                        >
+                          <CalendarClock aria-hidden="true" className="size-4" />
+                          Snooze 7d
+                        </Button>
                       </>
                     ) : (
                       <Button
@@ -655,7 +755,7 @@ export function MaintenancePage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => setPage(Math.max(1, page - 1))}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
             Previous
@@ -664,7 +764,7 @@ export function MaintenancePage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page >= pageData.total_pages}
-            onClick={() => setPage((current) => current + 1)}
+            onClick={() => setPage(page + 1)}
           >
             Next
             <ChevronRight aria-hidden="true" className="size-4" />
@@ -674,8 +774,15 @@ export function MaintenancePage() {
 
       <MaintenanceFormDialog
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={() => {
+          setFormOpen(false);
+          setPrefillApplianceId(undefined);
+          if (params.get("new") === "1") {
+            update({ new: undefined, appliance_id: undefined }, { resetPage: false });
+          }
+        }}
         task={editing}
+        initialApplianceId={prefillApplianceId}
         appliances={appliances}
         onSaved={handleSaved}
       />

@@ -12,12 +12,16 @@ import type {
   ConversationDetail,
   ConversationExchange,
   ConversationList,
+  DashboardSummary,
   Diagnosis,
   DiagnosisFeedback,
   Feedback,
   GenerateRemindersResponse,
   MaintenanceStatus,
   MaintenanceTask,
+  MaintenanceTemplate,
+  NotificationType,
+  WarrantyStatus,
   MarkAllReadResponse,
   Page,
   ReviewStatus,
@@ -126,6 +130,7 @@ export const diagnosesApi = {
     query?: PaginationQuery & {
       appliance_id?: string;
       urgency?: Urgency;
+      search?: string;
     },
   ) => api.get<Page<Diagnosis>>("/v1/diagnoses", { query }),
   get: (id: string) => api.get<Diagnosis>(`/v1/diagnoses/${id}`),
@@ -145,11 +150,14 @@ export const diagnosesApi = {
 };
 
 export const conversationsApi = {
-  list: (query?: PaginationQuery) =>
+  list: (query?: PaginationQuery & { search?: string }) =>
     api.get<ConversationList>("/v1/conversations", { query }),
   get: (id: string) => api.get<ConversationDetail>(`/v1/conversations/${id}`),
-  create: (input: { title?: string | null; category?: ApplianceCategory | null }) =>
-    api.post<ConversationDetail>("/v1/conversations", input),
+  create: (input: {
+    title?: string | null;
+    category?: ApplianceCategory | null;
+    appliance_id?: string | null;
+  }) => api.post<ConversationDetail>("/v1/conversations", input),
   exchange: (id: string, content: string) =>
     api.post<ConversationExchange>(
       `/v1/conversations/${id}/exchange`,
@@ -165,21 +173,37 @@ export const maintenanceApi = {
       status?: MaintenanceStatus;
       appliance_id?: string;
       due_before?: string;
+      search?: string;
     },
   ) => api.get<Page<MaintenanceTask>>("/v1/maintenance", { query }),
   get: (id: string) => api.get<MaintenanceTask>(`/v1/maintenance/${id}`),
+  templates: (category?: ApplianceCategory) =>
+    api.get<{ items: MaintenanceTemplate[] }>("/v1/maintenance/templates", {
+      query: category ? { category } : undefined,
+    }),
   create: (input: MaintenanceInput) =>
     api.post<MaintenanceTask>("/v1/maintenance", input),
   update: (id: string, input: MaintenanceUpdateInput) =>
     api.put<MaintenanceTask>(`/v1/maintenance/${id}`, input),
   complete: (id: string) =>
     api.post<MaintenanceTask>(`/v1/maintenance/${id}/complete`),
+  snooze: (id: string, due_date?: string) =>
+    api.post<MaintenanceTask>(
+      `/v1/maintenance/${id}/snooze`,
+      due_date ? { due_date } : {},
+    ),
   remove: (id: string) => api.delete(`/v1/maintenance/${id}`),
 };
 
 export const warrantiesApi = {
-  list: (query?: PaginationQuery & { appliance_id?: string; expiring_before?: string }) =>
-    api.get<Page<Warranty>>("/v1/warranties", { query }),
+  list: (
+    query?: PaginationQuery & {
+      appliance_id?: string;
+      expiring_before?: string;
+      status?: WarrantyStatus;
+      search?: string;
+    },
+  ) => api.get<Page<Warranty>>("/v1/warranties", { query }),
   get: (id: string) => api.get<Warranty>(`/v1/warranties/${id}`),
   create: (input: WarrantyInput) => api.post<Warranty>("/v1/warranties", input),
   update: (id: string, input: Partial<WarrantyInput>) =>
@@ -187,9 +211,18 @@ export const warrantiesApi = {
   remove: (id: string) => api.delete(`/v1/warranties/${id}`),
 };
 
+export const dashboardApi = {
+  summary: () => api.get<DashboardSummary>("/v1/dashboard/summary"),
+};
+
 export const notificationsApi = {
-  list: (query?: PaginationQuery) =>
-    api.get<Page<AppNotification>>("/v1/notifications", { query }),
+  list: (
+    query?: PaginationQuery & {
+      search?: string;
+      unread?: boolean;
+      type?: NotificationType;
+    },
+  ) => api.get<Page<AppNotification>>("/v1/notifications", { query }),
   unreadCount: () =>
     api.get<UnreadCountResponse>("/v1/notifications/unread-count"),
   markRead: (id: string) =>
@@ -216,8 +249,12 @@ export const adminApi = {
   updateUser: (id: string, input: { role?: "user" | "admin"; is_active?: boolean }) =>
     api.patch<User>(`/v1/admin/users/${id}`, input),
   stats: () => api.get<AdminStats>("/v1/admin/stats"),
-  feedback: (query?: PaginationQuery & { review_status?: ReviewStatus }) =>
-    api.get<Page<Feedback>>("/v1/admin/feedback", { query }),
+  feedback: (
+    query?: PaginationQuery & {
+      review_status?: ReviewStatus;
+      search?: string;
+    },
+  ) => api.get<Page<Feedback>>("/v1/admin/feedback", { query }),
   reviewFeedback: (id: string, input: { decision: "approved" | "rejected"; note?: string }) =>
     api.post<Feedback>(`/v1/admin/feedback/${id}/review`, input),
   auditLogs: (query?: PaginationQuery & { action?: string }) =>

@@ -7,9 +7,10 @@ import type {
   Appliance,
   ApplianceCategory,
   MaintenanceTask,
+  MaintenanceTemplate,
   Recurrence,
 } from "../../lib/api/types";
-import { todayIsoDate } from "../../lib/utils/date";
+import { addDaysIsoDate, todayIsoDate } from "../../lib/utils/date";
 import { categoryOptions } from "../appliances/applianceMeta";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
@@ -29,14 +30,17 @@ interface FormValues {
   appliance_id: string;
 }
 
-function valuesFrom(task?: MaintenanceTask | null): FormValues {
+function valuesFrom(
+  task?: MaintenanceTask | null,
+  initialApplianceId?: string,
+): FormValues {
   return {
     title: task?.title ?? "",
     description: task?.description ?? "",
     category: task?.category ?? "",
     due_date: task?.due_date ?? todayIsoDate(),
     recurrence: task?.recurrence ?? "none",
-    appliance_id: task?.appliance_id ?? "",
+    appliance_id: task?.appliance_id ?? initialApplianceId ?? "",
   };
 }
 
@@ -66,6 +70,7 @@ export interface MaintenanceFormDialogProps {
   open: boolean;
   onClose: () => void;
   task?: MaintenanceTask | null;
+  initialApplianceId?: string;
   appliances: Appliance[];
   onSaved: (task: MaintenanceTask, created: boolean) => void;
 }
@@ -74,25 +79,71 @@ export function MaintenanceFormDialog({
   open,
   onClose,
   task,
+  initialApplianceId,
   appliances,
   onSaved,
 }: MaintenanceFormDialogProps) {
   const { toast } = useToast();
   const formId = useId();
   const editing = Boolean(task);
-  const [values, setValues] = useState<FormValues>(() => valuesFrom(task));
+  const [values, setValues] = useState<FormValues>(() =>
+    valuesFrom(task, initialApplianceId),
+  );
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [templates, setTemplates] = useState<MaintenanceTemplate[]>([]);
 
   useEffect(() => {
     if (open) {
-      setValues(valuesFrom(task));
+      setValues(valuesFrom(task, initialApplianceId));
       setErrors({});
       setFormError(null);
       setSubmitting(false);
     }
-  }, [open, task]);
+  }, [open, task, initialApplianceId]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let current = true;
+    maintenanceApi
+      .templates()
+      .then((result) => {
+        if (current) {
+          setTemplates(result.items);
+        }
+      })
+      .catch(() => {
+        if (current) {
+          setTemplates([]);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [open]);
+
+  const selectedAppliance = appliances.find(
+    (appliance) => appliance.id === values.appliance_id,
+  );
+  const contextCategory = values.category || selectedAppliance?.category || "";
+  const relevantTemplates = contextCategory
+    ? templates.filter((template) => template.category === contextCategory)
+    : templates;
+
+  const applyTemplate = (template: MaintenanceTemplate) => {
+    setValues((current) => ({
+      ...current,
+      title: template.title,
+      description: template.description,
+      category: template.category,
+      recurrence: template.recurrence,
+      due_date: addDaysIsoDate(todayIsoDate(), template.default_offset_days),
+    }));
+    setErrors({});
+  };
 
   const update = <K extends keyof FormValues>(
     field: K,
@@ -183,6 +234,29 @@ export function MaintenanceFormDialog({
           <Alert variant="danger" title="Could not save maintenance task">
             {formError}
           </Alert>
+        ) : null}
+
+        {!editing && relevantTemplates.length > 0 ? (
+          <div className="rounded-control border border-line bg-canvas p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+              Suggested care tasks
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {relevantTemplates.map((template) => (
+                <Button
+                  key={template.id}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => applyTemplate(template)}
+                  disabled={submitting}
+                  title={template.description}
+                >
+                  {template.title}
+                </Button>
+              ))}
+            </div>
+          </div>
         ) : null}
 
         <FormField id="maintenance-title" label="Task title" required error={errors.title}>

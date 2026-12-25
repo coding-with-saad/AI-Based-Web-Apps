@@ -2,8 +2,8 @@ import { useEffect, useId, useState } from "react";
 import type { FormEvent } from "react";
 
 import { ApiError } from "../../lib/api/client";
-import { appliancesApi } from "../../lib/api/endpoints";
-import type { Appliance, ApplianceCategory } from "../../lib/api/types";
+import { appliancesApi, maintenanceApi } from "../../lib/api/endpoints";
+import type { Appliance, ApplianceCategory, MaintenanceTemplate } from "../../lib/api/types";
 import { Alert } from "../ui/Alert";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
@@ -113,6 +113,7 @@ export function ApplianceFormDialog({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [templates, setTemplates] = useState<MaintenanceTemplate[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -122,6 +123,33 @@ export function ApplianceFormDialog({
       setSubmitting(false);
     }
   }, [open, appliance]);
+
+  useEffect(() => {
+    if (!open || appliance) {
+      setTemplates([]);
+      return;
+    }
+    let current = true;
+    maintenanceApi
+      .templates()
+      .then((result) => {
+        if (current) {
+          setTemplates(result.items);
+        }
+      })
+      .catch(() => {
+        if (current) {
+          setTemplates([]);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [open, appliance]);
+
+  const categoryTemplates = values.category
+    ? templates.filter((template) => template.category === values.category)
+    : [];
 
   const update = <K extends keyof FormValues>(field: K, value: FormValues[K]) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -206,6 +234,17 @@ export function ApplianceFormDialog({
       }
     >
       <form id={formId} className="space-y-4" onSubmit={handleSubmit} noValidate>
+        {!editing && categoryTemplates.length > 0 ? (
+          <div className="rounded-control border border-line bg-canvas p-3 text-xs leading-5 text-muted">
+            <p className="font-semibold text-ink-soft">Suggested maintenance for this category</p>
+            <p className="mt-1">
+              {categoryTemplates.map((template) => template.title).join(" · ")}
+            </p>
+            <p className="mt-1">
+              You can add these as maintenance tasks after saving the appliance.
+            </p>
+          </div>
+        ) : null}
         {formError ? (
           <Alert variant="danger" title="Could not save appliance">
             {formError}

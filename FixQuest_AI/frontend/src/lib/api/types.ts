@@ -179,9 +179,36 @@ export interface Conversation {
   id: string;
   title: string;
   category: ApplianceCategory | null;
+  appliance_id?: string | null;
   message_count: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface MaintenanceTemplate {
+  id: string;
+  category: ApplianceCategory;
+  title: string;
+  description: string;
+  recurrence: Recurrence;
+  default_offset_days: number;
+}
+
+export interface DashboardSummary {
+  active_appliances: number;
+  archived_appliances: number;
+  pending_maintenance: number;
+  maintenance_due_soon: number;
+  maintenance_overdue: number;
+  warranties_total: number;
+  warranties_expiring_soon: number;
+  warranties_expired: number;
+  diagnoses_total: number;
+  unread_notifications: number;
+  recent_appliances: Appliance[];
+  recent_maintenance: MaintenanceTask[];
+  recent_diagnoses: Diagnosis[];
+  expiring_warranties: Warranty[];
 }
 
 export interface ConversationMessage {

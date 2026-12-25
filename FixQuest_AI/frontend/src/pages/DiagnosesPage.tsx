@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   ChevronLeft,
   ChevronRight,
   Plus,
+  Search,
+  SearchX,
   ShieldAlert,
   Stethoscope,
 } from "lucide-react";
@@ -15,12 +18,13 @@ import { Badge } from "../components/ui/Badge";
 import { Button, buttonClasses } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Select } from "../components/ui/Input";
+import { Input, Select } from "../components/ui/Input";
 import { SkeletonCard } from "../components/ui/Skeleton";
 import { ApiError } from "../lib/api/client";
 import { appliancesApi, diagnosesApi } from "../lib/api/endpoints";
 import type { Appliance, Diagnosis, Page, Urgency } from "../lib/api/types";
 import { formatDateTime } from "../lib/utils/date";
+import { parsePage, useListQuery } from "../lib/utils/queryState";
 
 const PAGE_SIZE = 10;
 
@@ -53,14 +57,21 @@ function snapshotName(diagnosis: Diagnosis): string {
 export function DiagnosesPage() {
   const [items, setItems] = useState<Diagnosis[]>([]);
   const [pageData, setPageData] = useState<Page<Diagnosis>>(emptyPage);
-  const [page, setPage] = useState(1);
-  const [urgency, setUrgency] = useState<Urgency | "">("");
-  const [applianceFilter, setApplianceFilter] = useState("");
+  const { params, update } = useListQuery();
+  const page = parsePage(params.get("page"));
+  const urgency = (params.get("urgency") ?? "") as Urgency | "";
+  const applianceFilter = params.get("appliance_id") ?? "";
+  const search = params.get("search") ?? "";
+  const [searchInput, setSearchInput] = useState(search);
   const [appliances, setAppliances] = useState<Appliance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const requestRef = useRef(0);
+
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
 
   useEffect(() => {
     let current = true;
@@ -94,6 +105,7 @@ export function DiagnosesPage() {
         page_size: PAGE_SIZE,
         urgency: urgency || undefined,
         appliance_id: applianceFilter || undefined,
+        search: search || undefined,
       })
       .then((data) => {
         if (!current || requestRef.current !== requestId) {
@@ -120,13 +132,28 @@ export function DiagnosesPage() {
     return () => {
       current = false;
     };
-  }, [page, urgency, applianceFilter, refreshKey]);
+  }, [page, urgency, applianceFilter, search, refreshKey]);
 
   const refresh = useCallback(() => {
     setRefreshKey((current) => current + 1);
   }, []);
 
-  const filtersActive = Boolean(urgency || applianceFilter);
+  const filtersActive = Boolean(urgency || applianceFilter || search);
+
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    update({ search: searchInput.trim() || undefined });
+  };
+
+  const clearFilters = () => {
+    setSearchInput("");
+    update({
+      urgency: undefined,
+      appliance_id: undefined,
+      search: undefined,
+      page: undefined,
+    });
+  };
 
   const summary = useMemo(() => {
     if (loading) {
@@ -135,6 +162,7 @@ export function DiagnosesPage() {
     const suffixes = [
       urgency ? `at ${urgency} urgency` : "",
       applianceFilter ? "for the selected appliance" : "",
+      search ? `matching "${search}"` : "",
     ].filter(Boolean);
     return `${pageData.total} ${
       pageData.total === 1 ? "diagnosis" : "diagnoses"
@@ -161,8 +189,35 @@ export function DiagnosesPage() {
         records are not affected.
       </Alert>
 
-      <div className="flex flex-wrap items-end justify-between gap-3 rounded-card border border-line bg-surface p-4 shadow-soft">
-        <div className="grid w-full gap-3 sm:grid-cols-3 lg:w-auto lg:grid-cols-[12rem_14rem_auto]">
+      <form
+        onSubmit={applySearch}
+        role="search"
+        aria-label="Search and filter diagnoses"
+        className="flex flex-wrap items-end justify-between gap-3 rounded-card border border-line bg-surface p-4 shadow-soft"
+      >
+        <div className="grid w-full gap-3 sm:grid-cols-2 lg:w-auto lg:grid-cols-[minmax(0,1fr)_12rem_14rem_auto]">
+          <div>
+            <label
+              htmlFor="diagnosis-search"
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              Search diagnosis history
+            </label>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+              />
+              <Input
+                id="diagnosis-search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Symptoms or appliance"
+                className="pl-9"
+                maxLength={120}
+              />
+            </div>
+          </div>
           <div>
             <label
               htmlFor="diagnosis-urgency-filter"
@@ -173,10 +228,9 @@ export function DiagnosesPage() {
             <Select
               id="diagnosis-urgency-filter"
               value={urgency}
-              onChange={(event) => {
-                setUrgency(event.target.value as Urgency | "");
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ urgency: event.target.value || undefined })
+              }
             >
               {urgencyFilters.map((option) => (
                 <option key={option.value || "all"} value={option.value}>
@@ -195,10 +249,9 @@ export function DiagnosesPage() {
             <Select
               id="diagnosis-appliance-filter"
               value={applianceFilter}
-              onChange={(event) => {
-                setApplianceFilter(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ appliance_id: event.target.value || undefined })
+              }
             >
               <option value="">All appliances</option>
               {appliances.map((appliance) => (
@@ -208,16 +261,12 @@ export function DiagnosesPage() {
               ))}
             </Select>
           </div>
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
+            <Button type="submit" variant="secondary">
+              Search
+            </Button>
             {filtersActive ? (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setUrgency("");
-                  setApplianceFilter("");
-                  setPage(1);
-                }}
-              >
+              <Button type="button" variant="ghost" onClick={clearFilters}>
                 Clear filters
               </Button>
             ) : null}
@@ -233,7 +282,7 @@ export function DiagnosesPage() {
             </p>
           ) : null}
         </div>
-      </div>
+      </form>
 
       {error ? (
         <Alert variant="danger" title="Could not load diagnosis history">
@@ -257,15 +306,9 @@ export function DiagnosesPage() {
           <EmptyState
             icon={<Stethoscope aria-hidden="true" className="size-6" />}
             title="No diagnoses match these filters"
-            description="Try a different urgency level or appliance, or view all diagnosis records."
+            description="Try a different search term, urgency level, or appliance, or view all diagnosis records."
             action={
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setUrgency("");
-                  setApplianceFilter("");
-                }}
-              >
+              <Button variant="secondary" onClick={clearFilters}>
                 Clear filters
               </Button>
             }
@@ -323,7 +366,7 @@ export function DiagnosesPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => update({ page: Math.max(1, page - 1) > 1 ? Math.max(1, page - 1) : undefined }, { resetPage: false })}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
             Previous
@@ -332,7 +375,7 @@ export function DiagnosesPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page >= pageData.total_pages}
-            onClick={() => setPage((current) => current + 1)}
+            onClick={() => update({ page: page + 1 }, { resetPage: false })}
           >
             Next
             <ChevronRight aria-hidden="true" className="size-4" />

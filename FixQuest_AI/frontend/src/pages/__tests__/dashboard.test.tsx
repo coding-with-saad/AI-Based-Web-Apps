@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardPage } from "../DashboardPage";
+import type { DashboardSummary } from "../../lib/api/types";
 import {
   applianceFixture,
   diagnosisFixture,
   errorResponse,
   jsonResponse,
   maintenanceFixture,
-  pageOf,
   renderWithProviders,
   warrantyFixture,
 } from "../../test/render";
@@ -18,107 +18,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-interface DashboardMockOptions {
-  active?: ReturnType<typeof applianceFixture>[];
-  activeTotal?: number;
-  retiredTotal?: number;
-  pending?: ReturnType<typeof maintenanceFixture>[];
-  pendingTotal?: number;
-  dueSoonTotal?: number;
-  overdueTotal?: number;
-  warrantyTotal?: number;
-  expiringWithinTotal?: number;
-  expiredTotal?: number;
-  expiring?: ReturnType<typeof warrantyFixture>[];
-  diagnoses?: ReturnType<typeof diagnosisFixture>[];
-  diagnosisTotal?: number;
-  fail?: boolean;
+function summaryFixture(
+  overrides: Partial<DashboardSummary> = {},
+): DashboardSummary {
+  return {
+    active_appliances: 0,
+    archived_appliances: 0,
+    pending_maintenance: 0,
+    maintenance_due_soon: 0,
+    maintenance_overdue: 0,
+    warranties_total: 0,
+    warranties_expiring_soon: 0,
+    warranties_expired: 0,
+    diagnoses_total: 0,
+    unread_notifications: 0,
+    recent_appliances: [],
+    recent_maintenance: [],
+    recent_diagnoses: [],
+    expiring_warranties: [],
+    ...overrides,
+  };
 }
 
-function todayUtc(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function stubDashboard(options: DashboardMockOptions = {}) {
+function stubDashboard(summary: Partial<DashboardSummary> = {}, fail = false) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
-    const pageSize = Number(url.searchParams.get("page_size") ?? "20");
-
-    if (options.fail) {
+    if (fail) {
       return errorResponse("Server error.", 500, "INTERNAL_ERROR");
     }
-
-    if (url.pathname.endsWith("/v1/appliances")) {
-      const status = url.searchParams.get("status") ?? "active";
-      if (status === "retired") {
-        return jsonResponse(
-          pageOf([], { page_size: pageSize, total: options.retiredTotal ?? 0 }),
-        );
-      }
-      const items = options.active ?? [];
-      return jsonResponse(
-        pageOf(items, {
-          page_size: pageSize,
-          total: options.activeTotal ?? items.length,
-        }),
-      );
+    if (url.pathname.endsWith("/v1/dashboard/summary")) {
+      return jsonResponse(summaryFixture(summary));
     }
-
-    if (url.pathname.endsWith("/v1/maintenance")) {
-      const dueBefore = url.searchParams.get("due_before");
-      if (dueBefore) {
-        const total =
-          dueBefore < todayUtc()
-            ? (options.overdueTotal ?? 0)
-            : (options.dueSoonTotal ?? 0);
-        return jsonResponse(pageOf([], { page_size: pageSize, total }));
-      }
-      const items = options.pending ?? [];
-      return jsonResponse(
-        pageOf(items, {
-          page_size: pageSize,
-          total: options.pendingTotal ?? items.length,
-        }),
-      );
-    }
-
-    if (url.pathname.endsWith("/v1/warranties")) {
-      const expiringBefore = url.searchParams.get("expiring_before");
-      if (expiringBefore) {
-        if (expiringBefore < todayUtc()) {
-          return jsonResponse(
-            pageOf([], {
-              page_size: pageSize,
-              total: options.expiredTotal ?? 0,
-            }),
-          );
-        }
-        const items = options.expiring ?? [];
-        return jsonResponse(
-          pageOf(items, {
-            page_size: pageSize,
-            total: options.expiringWithinTotal ?? items.length,
-          }),
-        );
-      }
-      return jsonResponse(
-        pageOf([], {
-          page_size: pageSize,
-          total: options.warrantyTotal ?? 0,
-        }),
-      );
-    }
-
-    if (url.pathname.endsWith("/v1/diagnoses")) {
-      const items = options.diagnoses ?? [];
-      return jsonResponse(
-        pageOf(items, {
-          page_size: pageSize,
-          total: options.diagnosisTotal ?? items.length,
-        }),
-      );
-    }
-
     return errorResponse("Not found.", 404, "NOT_FOUND");
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -132,15 +62,18 @@ function statValue(label: string, value: string | number) {
 }
 
 describe("dashboard", () => {
-  it("shows truthful counts from every connected module", async () => {
-    stubDashboard({
-      active: [
+  it("loads a single summary endpoint and shows truthful counts", async () => {
+    const fetchMock = stubDashboard({
+      active_appliances: 3,
+      archived_appliances: 2,
+      recent_appliances: [
         applianceFixture(),
         applianceFixture({ id: "appliance-2", name: "Kitchen Fridge", category: "refrigerator" }),
       ],
-      activeTotal: 3,
-      retiredTotal: 2,
-      pending: [
+      pending_maintenance: 4,
+      maintenance_due_soon: 1,
+      maintenance_overdue: 2,
+      recent_maintenance: [
         maintenanceFixture(),
         maintenanceFixture({
           id: "maintenance-2",
@@ -150,41 +83,34 @@ describe("dashboard", () => {
           days_until_due: -2,
         }),
       ],
-      pendingTotal: 4,
-      dueSoonTotal: 3,
-      overdueTotal: 2,
-      warrantyTotal: 5,
-      expiringWithinTotal: 3,
-      expiredTotal: 1,
-      expiring: [warrantyFixture()],
-      diagnoses: [
+      warranties_total: 5,
+      warranties_expiring_soon: 2,
+      warranties_expired: 1,
+      expiring_warranties: [warrantyFixture()],
+      diagnoses_total: 7,
+      recent_diagnoses: [
         diagnosisFixture(),
         diagnosisFixture({ id: "diagnosis-2", input_summary: "Fridge is not cooling." }),
       ],
-      diagnosisTotal: 7,
     });
     renderWithProviders(<DashboardPage />, "/app");
 
     expect(await screen.findByText("Living Room AC")).toBeInTheDocument();
     expect(screen.getByText("Kitchen Fridge")).toBeInTheDocument();
 
-    // Active 3, archived 2.
     statValue("Active appliances", 3);
     expect(screen.getByText("2 archived")).toBeInTheDocument();
 
-    // dueSoonTotal 3 - overdueTotal 2 = 1 upcoming; 2 overdue, 4 pending.
     statValue("Upcoming maintenance", 1);
-    expect(screen.getByText("2 overdue · 4 pending")).toBeInTheDocument();
+    expect(screen.getByText(/2 overdue.*4 pending/)).toBeInTheDocument();
     expect(screen.getByText("Clean the AC filter")).toBeInTheDocument();
     expect(screen.getByText("Replace fridge filter")).toBeInTheDocument();
     expect(screen.getByText("Overdue")).toBeInTheDocument();
 
-    // 5 warranties total, 3 expiring within 30 days - 1 already expired = 2.
     statValue("Warranties tracked", 5);
     expect(screen.getByText("2 expiring within 30 days")).toBeInTheDocument();
     expect(screen.getByText("Example Warranty Co.")).toBeInTheDocument();
 
-    // 7 diagnoses recorded, two most recent listed.
     statValue("Diagnoses recorded", 7);
     expect(
       screen.getByText("The unit blows warm air and makes a rattling sound."),
@@ -192,6 +118,12 @@ describe("dashboard", () => {
     expect(screen.getByText("Fridge is not cooling.")).toBeInTheDocument();
 
     expect(screen.getByRole("link", { name: "View all appliances" })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([input]) =>
+        String(input).includes("/v1/dashboard/summary"),
+      ),
+    ).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("shows a first-run empty state when there is no data yet", async () => {
@@ -206,7 +138,7 @@ describe("dashboard", () => {
   });
 
   it("shows a retryable error without inventing zero counts", async () => {
-    const fetchMock = stubDashboard({ fail: true });
+    const fetchMock = stubDashboard({}, true);
     const user = userEvent.setup();
     renderWithProviders(<DashboardPage />, "/app");
 

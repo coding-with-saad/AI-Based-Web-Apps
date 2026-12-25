@@ -19,32 +19,15 @@ import { Button, buttonClasses } from "../components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, StatCard } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
 import { SkeletonCard } from "../components/ui/Skeleton";
-import { diagnosesApi, appliancesApi, maintenanceApi, warrantiesApi } from "../lib/api/endpoints";
-import type {
-  Appliance,
-  Diagnosis,
-  MaintenanceTask,
-  Page,
-  Urgency,
-  Warranty,
-} from "../lib/api/types";
+import { dashboardApi } from "../lib/api/endpoints";
+import type { DashboardSummary, MaintenanceTask, Urgency } from "../lib/api/types";
 import { useAuth } from "../lib/auth/AuthContext";
-import { addDaysIsoDate, formatDateOnly, formatDateTime, todayIsoDate } from "../lib/utils/date";
+import { formatDateOnly, formatDateTime } from "../lib/utils/date";
 
 const DUE_SOON_DAYS = 7;
 const WARRANTY_WINDOW_DAYS = 30;
 
-interface DashboardData {
-  activeAppliances: Page<Appliance>;
-  archivedAppliances: Page<Appliance>;
-  pendingMaintenance: Page<MaintenanceTask>;
-  maintenanceDueSoon: number;
-  maintenanceOverdue: number;
-  warranties: Page<Warranty>;
-  expiringWarranties: Page<Warranty>;
-  expiredWarranties: Page<Warranty>;
-  recentDiagnoses: Page<Diagnosis>;
-}
+type DashboardData = DashboardSummary;
 
 function firstName(fullName: string | undefined): string {
   return fullName?.trim().split(/\s+/)[0] || "there";
@@ -90,63 +73,13 @@ export function DashboardPage() {
     setLoading(true);
     setError(null);
 
-    const today = todayIsoDate();
-    const dueSoonLimit = addDaysIsoDate(today, DUE_SOON_DAYS);
-    const yesterday = addDaysIsoDate(today, -1);
-    const warrantyLimit = addDaysIsoDate(today, WARRANTY_WINDOW_DAYS);
-
-    Promise.all([
-      appliancesApi.list({ page: 1, page_size: 4, status: "active" }),
-      appliancesApi.list({ page: 1, page_size: 1, status: "retired" }),
-      maintenanceApi.list({ page: 1, page_size: 5, status: "pending" }),
-      maintenanceApi.list({
-        page: 1,
-        page_size: 1,
-        status: "pending",
-        due_before: dueSoonLimit,
-      }),
-      maintenanceApi.list({
-        page: 1,
-        page_size: 1,
-        status: "pending",
-        due_before: yesterday,
-      }),
-      warrantiesApi.list({ page: 1, page_size: 1 }),
-      warrantiesApi.list({ page: 1, page_size: 3, expiring_before: warrantyLimit }),
-      warrantiesApi.list({ page: 1, page_size: 1, expiring_before: yesterday }),
-      diagnosesApi.list({ page: 1, page_size: 4 }),
-    ])
-      .then(
-        ([
-          activeAppliances,
-          archivedAppliances,
-          pendingMaintenance,
-          dueSoonPage,
-          overduePage,
-          warranties,
-          expiringWarranties,
-          expiredWarranties,
-          recentDiagnoses,
-        ]) => {
-          if (!current) {
-            return;
-          }
-          setData({
-            activeAppliances,
-            archivedAppliances,
-            pendingMaintenance,
-            maintenanceDueSoon: Math.max(
-              0,
-              dueSoonPage.total - overduePage.total,
-            ),
-            maintenanceOverdue: overduePage.total,
-            warranties,
-            expiringWarranties,
-            expiredWarranties,
-            recentDiagnoses,
-          });
-        },
-      )
+    dashboardApi
+      .summary()
+      .then((summary) => {
+        if (current) {
+          setData(summary);
+        }
+      })
       .catch(() => {
         if (current) {
           setData(null);
@@ -171,17 +104,14 @@ export function DashboardPage() {
       return null;
     }
     return {
-      active: data.activeAppliances.total,
-      archived: data.archivedAppliances.total,
-      pending: data.pendingMaintenance.total,
-      dueSoon: data.maintenanceDueSoon,
-      overdue: data.maintenanceOverdue,
-      warranties: data.warranties.total,
-      expiring: Math.max(
-        0,
-        data.expiringWarranties.total - data.expiredWarranties.total,
-      ),
-      diagnoses: data.recentDiagnoses.total,
+      active: data.active_appliances,
+      archived: data.archived_appliances,
+      pending: data.pending_maintenance,
+      dueSoon: data.maintenance_due_soon,
+      overdue: data.maintenance_overdue,
+      warranties: data.warranties_total,
+      expiring: data.warranties_expiring_soon,
+      diagnoses: data.diagnoses_total,
     };
   }, [data]);
 
@@ -262,8 +192,8 @@ export function DashboardPage() {
           label="Diagnoses recorded"
           value={statValue(totals?.diagnoses)}
           meta={
-            data && data.recentDiagnoses.items.length > 0
-              ? `Latest ${formatDateTime(data.recentDiagnoses.items[0]?.created_at)}`
+            data && data.recent_diagnoses && data.recent_diagnoses?.length > 0
+              ? `Latest ${formatDateTime(data.recent_diagnoses[0]?.created_at)}`
               : "Advisory guidance history"
           }
           icon={<Stethoscope aria-hidden="true" className="size-5" />}
@@ -304,7 +234,7 @@ export function DashboardPage() {
                 <WashingMachine aria-hidden="true" className="size-5 text-brand" />
               </CardHeader>
               <CardContent>
-                {data.activeAppliances.items.length === 0 ? (
+                {data.recent_appliances?.length === 0 ? (
                   <EmptyState
                     compact
                     title="No active appliances yet"
@@ -317,7 +247,7 @@ export function DashboardPage() {
                   />
                 ) : (
                   <ul className="space-y-2">
-                    {data.activeAppliances.items.map((appliance) => (
+                    {data.recent_appliances?.map((appliance) => (
                       <li key={appliance.id}>
                         <Link
                           to={`/app/appliances/${appliance.id}`}
@@ -365,7 +295,7 @@ export function DashboardPage() {
                 <CalendarCheck2 aria-hidden="true" className="size-5 text-brand" />
               </CardHeader>
               <CardContent>
-                {data.pendingMaintenance.items.length === 0 ? (
+                {data.recent_maintenance?.length === 0 ? (
                   <EmptyState
                     compact
                     title="No pending maintenance"
@@ -373,7 +303,7 @@ export function DashboardPage() {
                   />
                 ) : (
                   <ul className="space-y-2">
-                    {data.pendingMaintenance.items.map((task) => (
+                    {data.recent_maintenance?.map((task) => (
                       <li
                         key={task.id}
                         className="rounded-control border border-line bg-canvas p-3"
@@ -414,7 +344,7 @@ export function DashboardPage() {
                 <Stethoscope aria-hidden="true" className="size-5 text-brand" />
               </CardHeader>
               <CardContent>
-                {data.recentDiagnoses.items.length === 0 ? (
+                {data.recent_diagnoses?.length === 0 ? (
                   <EmptyState
                     compact
                     title="No diagnoses yet"
@@ -422,7 +352,7 @@ export function DashboardPage() {
                   />
                 ) : (
                   <ul className="space-y-2">
-                    {data.recentDiagnoses.items.map((diagnosis) => (
+                    {data.recent_diagnoses?.map((diagnosis) => (
                       <li key={diagnosis.id}>
                         <Link
                           to={`/app/diagnoses/${diagnosis.id}`}
@@ -464,7 +394,7 @@ export function DashboardPage() {
                 <ShieldCheck aria-hidden="true" className="size-5 text-brand" />
               </CardHeader>
               <CardContent>
-                {data.expiringWarranties.items.length === 0 ? (
+                {data.expiring_warranties?.length === 0 ? (
                   <EmptyState
                     compact
                     title="Nothing expiring soon"
@@ -472,7 +402,7 @@ export function DashboardPage() {
                   />
                 ) : (
                   <ul className="space-y-2">
-                    {data.expiringWarranties.items.map((warranty) => (
+                    {data.expiring_warranties?.map((warranty) => (
                       <li
                         key={warranty.id}
                         className="rounded-control border border-line bg-canvas p-3"
@@ -503,11 +433,11 @@ export function DashboardPage() {
             </Card>
           </div>
 
-          {data.archivedAppliances.total > 0 ? (
+          {data.archived_appliances > 0 ? (
             <p className="flex items-center gap-2 text-xs text-muted">
               <Archive aria-hidden="true" className="size-3.5" />
-              {data.archivedAppliances.total} archived{" "}
-              {data.archivedAppliances.total === 1 ? "appliance" : "appliances"} retained
+              {data.archived_appliances} archived{" "}
+              {data.archived_appliances === 1 ? "appliance" : "appliances"} retained
               with their history.
             </p>
           ) : null}

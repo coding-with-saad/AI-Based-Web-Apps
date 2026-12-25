@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   CalendarDays,
@@ -7,6 +8,7 @@ import {
   FileWarning,
   Pencil,
   Plus,
+  Search,
   SearchX,
   ShieldCheck,
   Trash2,
@@ -19,7 +21,7 @@ import { Button, buttonClasses } from "../components/ui/Button";
 import { Card, CardTitle } from "../components/ui/Card";
 import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { EmptyState } from "../components/ui/EmptyState";
-import { Select } from "../components/ui/Input";
+import { Input, Select } from "../components/ui/Input";
 import { SkeletonCard } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { WarrantyFormDialog } from "../components/warranties/WarrantyFormDialog";
@@ -30,15 +32,11 @@ import {
 } from "../components/warranties/warrantyMeta";
 import { ApiError } from "../lib/api/client";
 import { appliancesApi, warrantiesApi } from "../lib/api/endpoints";
-import type { Appliance, Page, Warranty } from "../lib/api/types";
-import {
-  addDaysIsoDate,
-  formatDateOnly,
-  todayIsoDate,
-} from "../lib/utils/date";
+import type { Appliance, Page, Warranty, WarrantyStatus } from "../lib/api/types";
+import { formatDateOnly } from "../lib/utils/date";
+import { parsePage, useListQuery } from "../lib/utils/queryState";
 
 const PAGE_SIZE = 10;
-const EXPIRING_WINDOW_DAYS = 30;
 
 const emptyPage: Page<Warranty> = {
   items: [],
@@ -58,9 +56,12 @@ export function WarrantiesPage() {
   const { toast } = useToast();
   const [items, setItems] = useState<Warranty[]>([]);
   const [pageData, setPageData] = useState<Page<Warranty>>(emptyPage);
-  const [page, setPage] = useState(1);
-  const [applianceFilter, setApplianceFilter] = useState("");
-  const [expiringOnly, setExpiringOnly] = useState(false);
+  const { params, update } = useListQuery();
+  const page = parsePage(params.get("page"));
+  const applianceFilter = params.get("appliance_id") ?? "";
+  const statusFilter = (params.get("status") ?? "") as WarrantyStatus | "";
+  const search = params.get("search") ?? "";
+  const [searchInput, setSearchInput] = useState(search);
   const [appliances, setAppliances] = useState<Appliance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,10 +73,9 @@ export function WarrantiesPage() {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const expiryLimit = useMemo(
-    () => addDaysIsoDate(todayIsoDate(), EXPIRING_WINDOW_DAYS),
-    [],
-  );
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
 
   useEffect(() => {
     let current = true;
@@ -106,7 +106,8 @@ export function WarrantiesPage() {
         page,
         page_size: PAGE_SIZE,
         appliance_id: applianceFilter || undefined,
-        expiring_before: expiringOnly ? expiryLimit : undefined,
+        status: statusFilter || undefined,
+        search: search || undefined,
       })
       .then((data) => {
         if (current) {
@@ -131,9 +132,14 @@ export function WarrantiesPage() {
     return () => {
       current = false;
     };
-  }, [page, applianceFilter, expiringOnly, expiryLimit, refreshKey]);
+  }, [page, applianceFilter, statusFilter, search, refreshKey]);
 
-  const filtersActive = Boolean(applianceFilter || expiringOnly);
+  const filtersActive = Boolean(applianceFilter || statusFilter || search);
+
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    update({ search: searchInput.trim() || undefined });
+  };
 
   const refresh = useCallback(() => {
     setRefreshKey((current) => current + 1);
@@ -151,9 +157,13 @@ export function WarrantiesPage() {
 
   const handleSaved = (_warranty: Warranty, created: boolean) => {
     if (created) {
-      setApplianceFilter("");
-      setExpiringOnly(false);
-      setPage(1);
+      setSearchInput("");
+      update({
+        appliance_id: undefined,
+        status: undefined,
+        search: undefined,
+        page: undefined,
+      });
     }
     refresh();
   };
@@ -178,7 +188,8 @@ export function WarrantiesPage() {
       });
       setDeleteTarget(null);
       if (items.length === 1 && page > 1) {
-        setPage((current) => Math.max(1, current - 1));
+        const target = Math.max(1, page - 1);
+        update({ page: target > 1 ? target : undefined }, { resetPage: false });
       } else {
         refresh();
       }
@@ -192,9 +203,13 @@ export function WarrantiesPage() {
   };
 
   const clearFilters = () => {
-    setApplianceFilter("");
-    setExpiringOnly(false);
-    setPage(1);
+    setSearchInput("");
+    update({
+      appliance_id: undefined,
+      status: undefined,
+      search: undefined,
+      page: undefined,
+    });
   };
 
   const summary = useMemo(() => {
@@ -202,13 +217,13 @@ export function WarrantiesPage() {
       return "Loading warranties…";
     }
     const noun = pageData.total === 1 ? "warranty" : "warranties";
-    const suffix = expiringOnly
-      ? ` ending by ${formatDateOnly(expiryLimit)}`
-      : applianceFilter
-        ? " for the selected appliance"
-        : "";
+    const suffix = [
+      statusFilter ? ` marked ${statusFilter.replace("_", " ")}` : "",
+      applianceFilter ? " for the selected appliance" : "",
+      search ? ` matching "${search}"` : "",
+    ].join("");
     return `${pageData.total} ${noun}${suffix}`;
-  }, [loading, pageData.total, expiringOnly, expiryLimit, applianceFilter]);
+  }, [loading, pageData.total, statusFilter, applianceFilter, search]);
 
   return (
     <div className="space-y-6">
@@ -224,8 +239,35 @@ export function WarrantiesPage() {
         }
       />
 
-      <div className="rounded-card border border-line bg-surface p-4 shadow-soft">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_16rem_auto]">
+      <form
+        className="rounded-card border border-line bg-surface p-4 shadow-soft"
+        onSubmit={applySearch}
+        role="search"
+        aria-label="Search and filter warranties"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_14rem_13rem_auto]">
+          <div>
+            <label
+              htmlFor="warranty-search"
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              Search
+            </label>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+              />
+              <Input
+                id="warranty-search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Provider, policy, coverage, or appliance"
+                className="pl-9"
+                maxLength={120}
+              />
+            </div>
+          </div>
           <div>
             <label
               htmlFor="warranty-appliance-filter"
@@ -236,10 +278,9 @@ export function WarrantiesPage() {
             <Select
               id="warranty-appliance-filter"
               value={applianceFilter}
-              onChange={(event) => {
-                setApplianceFilter(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ appliance_id: event.target.value || undefined })
+              }
             >
               <option value="">All appliances</option>
               {appliances.map((appliance) => (
@@ -249,42 +290,43 @@ export function WarrantiesPage() {
               ))}
             </Select>
           </div>
-
           <div>
             <label
               htmlFor="warranty-expiry-filter"
               className="mb-1.5 block text-xs font-medium text-muted"
             >
-              Coverage window
+              Coverage status
             </label>
             <Select
               id="warranty-expiry-filter"
-              value={expiringOnly ? "30" : ""}
-              onChange={(event) => {
-                setExpiringOnly(event.target.value === "30");
-                setPage(1);
-              }}
+              value={statusFilter}
+              onChange={(event) =>
+                update({ status: event.target.value || undefined })
+              }
             >
-              <option value="">All coverage dates</option>
-              <option value="30">
-                Ends by {formatDateOnly(expiryLimit)}
-              </option>
+              <option value="">All coverage statuses</option>
+              <option value="active">Active</option>
+              <option value="expiring_soon">Expiring soon</option>
+              <option value="expired">Expired</option>
+              <option value="not_started">Not started</option>
             </Select>
           </div>
-
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
+            <Button type="submit" variant="secondary">
+              Search
+            </Button>
             {filtersActive ? (
-              <Button variant="ghost" onClick={clearFilters}>
+              <Button type="button" variant="ghost" onClick={clearFilters}>
                 Clear filters
               </Button>
             ) : null}
           </div>
         </div>
         <p className="mt-3 text-xs leading-5 text-muted">
-          The coverage window filter includes already-expired records up to that
-          date. Status is always provided by the backend from the saved dates.
+          Coverage status is derived by the backend from the saved start and
+          expiry dates.
         </p>
-      </div>
+      </form>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted" aria-live="polite">
@@ -319,7 +361,7 @@ export function WarrantiesPage() {
           <EmptyState
             icon={<SearchX aria-hidden="true" className="size-6" />}
             title="No warranties match these filters"
-            description="Try another appliance or clear the coverage window filter."
+            description="Try another search term, appliance, or coverage status."
             action={
               <Button variant="secondary" onClick={clearFilters}>
                 Clear filters
@@ -426,7 +468,10 @@ export function WarrantiesPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => {
+              const target = Math.max(1, page - 1);
+              update({ page: target > 1 ? target : undefined }, { resetPage: false });
+            }}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
             Previous
@@ -435,7 +480,7 @@ export function WarrantiesPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page >= pageData.total_pages}
-            onClick={() => setPage((current) => current + 1)}
+            onClick={() => update({ page: page + 1 }, { resetPage: false })}
           >
             Next
             <ChevronRight aria-hidden="true" className="size-4" />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import type { FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Plus, Search, SearchX } from "lucide-react";
 
@@ -16,6 +17,7 @@ import { SkeletonCard } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { ApiError } from "../lib/api/client";
 import { appliancesApi } from "../lib/api/endpoints";
+import { parsePage, useListQuery } from "../lib/utils/queryState";
 import type {
   Appliance,
   ApplianceCategory,
@@ -41,14 +43,14 @@ function messageOf(error: unknown, fallback: string): string {
 
 export function AppliancesPage() {
   const { toast } = useToast();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { params, update } = useListQuery();
+  const page = parsePage(params.get("page"));
+  const status = (params.get("status") ?? "active") as ApplianceStatus;
+  const category = (params.get("category") ?? "") as ApplianceCategory | "";
+  const search = params.get("search") ?? "";
   const [items, setItems] = useState<Appliance[]>([]);
   const [pageData, setPageData] = useState<Page<Appliance>>(emptyPage);
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState<ApplianceStatus>("active");
-  const [category, setCategory] = useState<ApplianceCategory | "">("");
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState(search);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -63,11 +65,15 @@ export function AppliancesPage() {
   const requestRef = useRef(0);
 
   useEffect(() => {
-    if (searchParams.get("new") === "1") {
+    if (params.get("new") === "1") {
       setEditing(null);
       setFormOpen(true);
     }
-  }, [searchParams]);
+  }, [params]);
+
+  useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
 
   useEffect(() => {
     const requestId = requestRef.current + 1;
@@ -122,10 +128,8 @@ export function AppliancesPage() {
 
   const closeForm = () => {
     setFormOpen(false);
-    if (searchParams.get("new") === "1") {
-      const next = new URLSearchParams(searchParams);
-      next.delete("new");
-      setSearchParams(next, { replace: true });
+    if (params.get("new") === "1") {
+      update({ new: undefined }, { resetPage: false });
     }
   };
 
@@ -136,11 +140,13 @@ export function AppliancesPage() {
 
   const handleSaved = (_appliance: Appliance, created: boolean) => {
     if (created) {
-      setStatus("active");
-      setCategory("");
+      update({
+        status: "active",
+        category: undefined,
+        search: undefined,
+        page: undefined,
+      });
       setSearchInput("");
-      setSearch("");
-      setPage(1);
     }
     refresh();
   };
@@ -184,21 +190,19 @@ export function AppliancesPage() {
     }
   };
 
-  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSearch(searchInput.trim());
-    setPage(1);
-    if (search === searchInput.trim()) {
-      refresh();
-    }
+    update({ search: searchInput.trim() || undefined });
   };
 
   const clearFilters = () => {
     setSearchInput("");
-    setSearch("");
-    setCategory("");
-    setStatus("active");
-    setPage(1);
+    update({
+      status: "active",
+      category: undefined,
+      search: undefined,
+      page: undefined,
+    });
   };
 
   const summary = useMemo(() => {
@@ -206,8 +210,10 @@ export function AppliancesPage() {
       return "Loading appliances…";
     }
     const noun = pageData.total === 1 ? "appliance" : "appliances";
-    return `${pageData.total} ${status === "active" ? "active" : "archived"} ${noun}`;
-  }, [loading, pageData.total, status]);
+    const statusLabel = status === "active" ? "active" : "archived";
+    const suffix = search ? ` matching "${search}"` : "";
+    return `${pageData.total} ${statusLabel} ${noun}${suffix}`;
+  }, [loading, pageData.total, status, search]);
 
   return (
     <div className="space-y-6">
@@ -257,10 +263,9 @@ export function AppliancesPage() {
             <Select
               id="appliance-category-filter"
               value={category}
-              onChange={(event) => {
-                setCategory(event.target.value as ApplianceCategory | "");
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ category: event.target.value || undefined })
+              }
             >
               <option value="">All categories</option>
               {categoryOptions.map((option) => (
@@ -278,10 +283,9 @@ export function AppliancesPage() {
             <Select
               id="appliance-status-filter"
               value={status}
-              onChange={(event) => {
-                setStatus(event.target.value as ApplianceStatus);
-                setPage(1);
-              }}
+              onChange={(event) =>
+                update({ status: event.target.value as ApplianceStatus })
+              }
             >
               {statusOptions.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -376,7 +380,7 @@ export function AppliancesPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => update({ page: Math.max(1, page - 1) > 1 ? Math.max(1, page - 1) : undefined }, { resetPage: false })}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
             Previous
@@ -385,7 +389,7 @@ export function AppliancesPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page >= pageData.total_pages}
-            onClick={() => setPage((current) => current + 1)}
+            onClick={() => update({ page: page + 1 }, { resetPage: false })}
           >
             Next
             <ChevronRight aria-hidden="true" className="size-4" />

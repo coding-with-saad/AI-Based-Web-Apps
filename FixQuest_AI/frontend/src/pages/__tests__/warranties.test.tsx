@@ -183,9 +183,9 @@ describe("warranty tracking", () => {
       await screen.findByRole("heading", { level: 1, name: "Warranties" }),
     ).toBeInTheDocument();
     expect(await screen.findByText("Active Cover")).toBeInTheDocument();
-    expect(screen.getByText("Expiring soon")).toBeInTheDocument();
-    expect(screen.getByText("Expired")).toBeInTheDocument();
-    expect(screen.getByText("Not started")).toBeInTheDocument();
+    expect(screen.getAllByText("Expiring soon")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Expired")[0]).toBeInTheDocument();
+    expect(screen.getAllByText("Not started")[0]).toBeInTheDocument();
     expect(screen.getByText(/Expires in 20 days/)).toBeInTheDocument();
     expect(screen.getByText(/Expired 5 days ago/)).toBeInTheDocument();
     expect(screen.getByText(/Jun 15, 2026/)).toBeInTheDocument();

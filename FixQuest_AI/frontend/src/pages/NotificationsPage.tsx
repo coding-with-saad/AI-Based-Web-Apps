@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -7,6 +8,8 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
+  Search,
+  SearchX,
   ShieldAlert,
 } from "lucide-react";
 
@@ -16,6 +19,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button, buttonClasses } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Input, Select } from "../components/ui/Input";
 import { SkeletonCard } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
 import { ApiError } from "../lib/api/client";
@@ -27,6 +31,7 @@ import type {
 } from "../lib/api/types";
 import { useNotificationCenter } from "../lib/notifications/NotificationCenterContext";
 import { formatDateTime } from "../lib/utils/date";
+import { parsePage, useListQuery } from "../lib/utils/queryState";
 
 const PAGE_SIZE = 10;
 
@@ -73,9 +78,14 @@ export function NotificationsPage() {
   const { toast } = useToast();
   const { unreadCount, refreshUnreadCount, setUnreadCount } =
     useNotificationCenter();
+  const { params, update } = useListQuery();
+  const page = parsePage(params.get("page"));
+  const search = params.get("search") ?? "";
+  const unreadFilter = params.get("unread") ?? "";
+  const typeFilter = (params.get("type") ?? "") as NotificationType | "";
   const [items, setItems] = useState<AppNotification[]>([]);
   const [pageData, setPageData] = useState<Page<AppNotification>>(emptyPage);
-  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState(search);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -83,12 +93,22 @@ export function NotificationsPage() {
   const [readingIds, setReadingIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    setSearchInput(search);
+  }, [search]);
+
+  useEffect(() => {
     let current = true;
     setLoading(true);
     setError(null);
 
     notificationsApi
-      .list({ page, page_size: PAGE_SIZE })
+      .list({
+        page,
+        page_size: PAGE_SIZE,
+        search: search || undefined,
+        unread: unreadFilter === "unread" ? true : unreadFilter === "read" ? false : undefined,
+        type: typeFilter || undefined,
+      })
       .then((data) => {
         if (!current) {
           return;
@@ -119,7 +139,19 @@ export function NotificationsPage() {
     return () => {
       current = false;
     };
-  }, [page, refreshKey, refreshUnreadCount]);
+  }, [page, search, unreadFilter, typeFilter, refreshKey, refreshUnreadCount]);
+
+  const applySearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    update({ search: searchInput.trim() || undefined });
+  };
+
+  const filtersActive = Boolean(search || unreadFilter || typeFilter);
+
+  const clearFilters = () => {
+    setSearchInput("");
+    update({ search: undefined, unread: undefined, type: undefined });
+  };
 
   const refresh = useCallback(() => {
     setRefreshKey((current) => current + 1);
@@ -215,6 +247,87 @@ export function NotificationsPage() {
         }
       />
 
+      <form
+        className="rounded-card border border-line bg-surface p-4 shadow-soft"
+        onSubmit={applySearch}
+        role="search"
+        aria-label="Filter notifications"
+      >
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_13rem_auto]">
+          <div>
+            <label
+              htmlFor="notification-search"
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              Search
+            </label>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+              />
+              <Input
+                id="notification-search"
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                placeholder="Search title or message"
+                className="pl-9"
+                maxLength={120}
+              />
+            </div>
+          </div>
+          <div>
+            <label
+              htmlFor="notification-read-filter"
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              Read state
+            </label>
+            <Select
+              id="notification-read-filter"
+              value={unreadFilter}
+              onChange={(event) =>
+                update({ unread: event.target.value || undefined })
+              }
+            >
+              <option value="">All notifications</option>
+              <option value="unread">Unread</option>
+              <option value="read">Read</option>
+            </Select>
+          </div>
+          <div>
+            <label
+              htmlFor="notification-type-filter"
+              className="mb-1.5 block text-xs font-medium text-muted"
+            >
+              Type
+            </label>
+            <Select
+              id="notification-type-filter"
+              value={typeFilter}
+              onChange={(event) =>
+                update({ type: event.target.value || undefined })
+              }
+            >
+              <option value="">All types</option>
+              <option value="maintenance_due">Maintenance due soon</option>
+              <option value="overdue_maintenance">Maintenance overdue</option>
+              <option value="warranty_expiry">Warranty expiring</option>
+            </Select>
+          </div>
+          <div className="flex items-end gap-2">
+            <Button type="submit" variant="secondary">
+              Search
+            </Button>
+            {filtersActive ? (
+              <Button type="button" variant="ghost" onClick={clearFilters}>
+                Clear
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </form>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted" aria-live="polite">
           {summary}
@@ -244,11 +357,24 @@ export function NotificationsPage() {
           <SkeletonCard />
         </div>
       ) : !error && items.length === 0 ? (
-        <EmptyState
-          icon={<Bell aria-hidden="true" className="size-6" />}
-          title="No reminders right now"
-          description="Invitations to act appear here when a pending maintenance task is due within 7 days, becomes overdue, or a warranty expires within 30 days."
-        />
+        filtersActive ? (
+          <EmptyState
+            icon={<SearchX aria-hidden="true" className="size-6" />}
+            title="No notifications match these filters"
+            description="Try another search term or clear the read state and type filters."
+            action={
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<Bell aria-hidden="true" className="size-6" />}
+            title="No reminders right now"
+            description="Invitations to act appear here when a pending maintenance task is due within 7 days, becomes overdue, or a warranty expires within 30 days."
+          />
+        )
       ) : !error ? (
         <ul className="space-y-3">
           {items.map((notification) => {
@@ -334,7 +460,7 @@ export function NotificationsPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page <= 1}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
+            onClick={() => update({ page: Math.max(1, page - 1) }, { resetPage: false })}
           >
             <ChevronLeft aria-hidden="true" className="size-4" />
             Previous
@@ -343,7 +469,7 @@ export function NotificationsPage() {
             variant="secondary"
             size="sm"
             disabled={pageData.page >= pageData.total_pages}
-            onClick={() => setPage((current) => current + 1)}
+            onClick={() => update({ page: page + 1 }, { resetPage: false })}
           >
             Next
             <ChevronRight aria-hidden="true" className="size-4" />
