@@ -6,9 +6,9 @@ FixQuest AI is a full-stack web application designed to help users manage househ
 
 > **Important:** FixQuest AI provides informational guidance only. It does not replace a qualified technician, a manufacturer's service manual, or professional inspection. Users should not attempt electrical, gas, refrigerant, or other hazardous repairs based solely on AI-generated suggestions.
 
-> **Project status (Phase 5):** Implemented and verified locally (backend 257 tests, frontend 97 tests, typecheck and production build passing). The target architecture is Firebase Authentication + Cloud Firestore behind FastAPI; MongoDB and legacy JWT remain as reversible defaults until the production cutover. **No deployment, commit, or production data migration has been performed.**
+> **Project status (Phase 8 — Testing & Security):** Implemented and verified locally (backend 313 tests, frontend 119 tests across 19 files, typecheck and production build passing). The target architecture is Firebase Authentication + Cloud Firestore behind FastAPI; MongoDB and legacy JWT remain as reversible defaults until the production cutover. **No deployment, commit, or production data migration has been performed.**
 >
-> Handover documentation: [Project completion](docs/PROJECT_COMPLETION_REPORT.md) · [Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Environment setup](docs/ENVIRONMENT_SETUP_GUIDE.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md) · [Final test report](docs/FINAL_TEST_REPORT.md) · [Known issues](docs/KNOWN_ISSUES.md) · [User guide](docs/USER_GUIDE.md) · [Admin guide](docs/ADMIN_GUIDE.md) · [Demo guide](docs/DEMO_GUIDE.md) · [Migration tracker](docs/firebase-migration.md).
+> Handover documentation: [Project completion](docs/PROJECT_COMPLETION_REPORT.md) · [Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Environment setup](docs/ENVIRONMENT_SETUP_GUIDE.md) · [Deployment](docs/DEPLOYMENT_GUIDE.md) · [Final test report](docs/FINAL_TEST_REPORT.md) · [Phase 8 testing & security report](docs/phase8-testing-security-report.md) · [Known issues](docs/KNOWN_ISSUES.md) · [User guide](docs/USER_GUIDE.md) · [Admin guide](docs/ADMIN_GUIDE.md) · [Demo guide](docs/DEMO_GUIDE.md) · [Migration tracker](docs/firebase-migration.md).
 
 ## 1. Project Goals
 
@@ -275,9 +275,9 @@ Free hosting plans may have resource limits or backend cold starts. Deployment c
 
 ## 14. Current Project Status
 
-**Status:** Implemented locally through Phase 23 (deployment/release documentation). Not deployed.
+**Status:** Implemented locally through Phase 8 (Testing & Security); deployment/release documentation is prepared. Not deployed, and the migration is not applied to real data.
 
-The backend, frontend, tests, security audit, and deployment documentation are in place. Production deployment, live Atlas verification, and any custom domain setup remain unperformed and must not be claimed until actually completed and verified.
+The backend, frontend, tests, security audit, and deployment documentation are in place. Production deployment, live Atlas/Firebase verification, and any custom domain setup remain unperformed and must not be claimed until actually completed and verified.
 
 ## 15. Future Enhancements
 

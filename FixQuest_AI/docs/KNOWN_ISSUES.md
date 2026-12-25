@@ -1,6 +1,6 @@
-# FixQuest AI — Known Issues and Limitations
+# FixQuest AI - Known Issues and Limitations
 
-Last updated: 2026-12-25 (Phase 7). Nothing here is hidden by the UI; each item
+Last updated: 2026-12-25 (Phase 8 — Testing & Security). Nothing here is hidden by the UI; each item
 is either documented behavior or an unresolved limitation.
 
 ## Security / infrastructure
@@ -15,7 +15,8 @@ is either documented behavior or an unresolved limitation.
    available, so Firebase Auth and Firestore have not been smoke-tested against
    Google services.
 4. **Firestore rules were not executed.** `firestore.rules` denies all client
-   access by design, but no emulator rules-unit test has run.
+   access by design; Phase 8 added a local static test that every `allow`
+   statement is deny-only, but no emulator rules-unit test has run.
 5. **No Python vulnerability scan.** `pip-audit` is not installed; `pip check`
    passes but does not detect known CVEs.
 6. **Legacy JWT sessions are memory-only.** A refresh signs out legacy sessions.
@@ -79,15 +80,16 @@ is either documented behavior or an unresolved limitation.
 22. No screen-reader testing or automated axe conformance run.
 23. No Lighthouse/load/penetration testing.
 24. No production deployment or post-deploy smoke test.
-25. Firestore index/rules deployment was not performed in Phase 6. The rejected
-    single-field `appliances/status/COLLECTION_GROUP` entry was removed from
-    `firestore.indexes.json` and local config tests pass; no notification
-    composite indexes are required because notification queries are
-    single-field within each owner subcollection.
+25. Firestore index/rules deployment was not performed in Phase 6 or Phase 8.
+    The rejected single-field `appliances/status/COLLECTION_GROUP` entry was
+    removed from `firestore.indexes.json` and local config tests pass; no
+    notification composite indexes are required because notification queries are
+    single-field within each owner subcollection. Phase 8 also added static
+    checks for `firebase.json`, the rules/index file paths, and deny-all rules.
 
 ## Performance notes
 
-- Main frontend bundle (Phase 7 build): 425.91 KB (131.94 KB gzip) after
+- Main frontend bundle (Phase 8 build): 425.91 KB (131.94 KB gzip) after
   route-level code splitting; no Vite chunk-size warning. The Maintenance page
   remains the largest lazy route chunk (21.09 KB / 6.54 KB gzip).
 - MongoDB search uses escaped regex inside owner-scoped queries; Firestore
